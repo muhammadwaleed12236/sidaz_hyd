@@ -109,15 +109,35 @@ class ProductionBatch extends Model
             $product = $this->product;
             if ($product) {
                 $formulation = Formulation::where('product_id', $product->id)
-                    ->with(['rawMaterials.rawMaterial.unit', 'packagingMaterials.packagingMaterial.unit'])
+                    ->where('status', 'active')
+                    ->with(['batchUnit', 'rawMaterials.unit', 'rawMaterials.rawMaterial.unit', 'packagingMaterials.packagingMaterial.unit'])
                     ->first();
+
+                if (!$formulation) {
+                    $formulation = Formulation::where('product_id', $product->id)
+                        ->with(['batchUnit', 'rawMaterials.unit', 'rawMaterials.rawMaterial.unit', 'packagingMaterials.packagingMaterial.unit'])
+                        ->latest()
+                        ->first();
+                }
 
                 if ($formulation) {
                     $batchSize = (float)($formulation->batch_size > 0 ? $formulation->batch_size : 1);
+                    if ($formulation->batch_unit_id && is_numeric($product->unit_id)) {
+                        $convertedBatchSize = Unit::convertQuantity($batchSize, (int) $formulation->batch_unit_id, (int) $product->unit_id);
+                        if ($convertedBatchSize > 0) {
+                            $batchSize = $convertedBatchSize;
+                        }
+                    }
+
                     foreach ($formulation->rawMaterials as $frm) {
                         $rm = $frm->rawMaterial;
                         if (!$rm) continue;
-                        $qtyPerPiece = ($frm->quantity / $batchSize) * (1 + (($frm->waste_percent ?? 0) / 100));
+                        $recipeQtyInStockUnit = Unit::convertQuantity(
+                            (float) $frm->quantity,
+                            $frm->unit_id ? (int) $frm->unit_id : null,
+                            $rm->unit_id ? (int) $rm->unit_id : null
+                        );
+                        $qtyPerPiece = ($recipeQtyInStockUnit / $batchSize) * (1 + (($frm->waste_percent ?? 0) / 100));
                         $requiredQty = round($qtyPerPiece * $qty, 4);
 
                         $latestPrice = MaterialPurchaseItem::where(function($q) {
@@ -160,7 +180,7 @@ class ProductionBatch extends Model
                         ->latest('id')
                         ->value('unit_price');
 
-                        $rate = $latestPrice !== null ? (float)$latestPrice : 0;
+                        $rate = $latestPrice !== null ? (float)$latestPrice : (float)($pm->price ?? 0);
                         $total = round($requiredQty * $rate, 2);
 
                         $packagingMaterials[] = [

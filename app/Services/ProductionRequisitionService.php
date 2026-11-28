@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\RawMaterial;
 use App\Models\Sale;
 use App\Models\SystemNotification;
+use App\Models\Unit;
 use App\Models\User;
 use Illuminate\Support\Facades\Log;
 
@@ -38,12 +39,12 @@ class ProductionRequisitionService
             // Find active formulation, fallback to latest formulation
             $formulation = Formulation::where('product_id', $productId)
                 ->where('status', 'active')
-                ->with(['rawMaterials.rawMaterial.unit', 'packagingMaterials.packagingMaterial.unit'])
+                ->with(['batchUnit', 'rawMaterials.unit', 'rawMaterials.rawMaterial.unit', 'packagingMaterials.packagingMaterial.unit'])
                 ->first();
 
             if (!$formulation) {
                 $formulation = Formulation::where('product_id', $productId)
-                    ->with(['rawMaterials.rawMaterial.unit', 'packagingMaterials.packagingMaterial.unit'])
+                    ->with(['batchUnit', 'rawMaterials.unit', 'rawMaterials.rawMaterial.unit', 'packagingMaterials.packagingMaterial.unit'])
                     ->latest()
                     ->first();
             }
@@ -53,6 +54,12 @@ class ProductionRequisitionService
             }
 
             $batchSize = (float) ($formulation->batch_size > 0 ? $formulation->batch_size : 1);
+            if ($formulation->batch_unit_id && is_numeric($product->unit_id)) {
+                $convertedBatchSize = Unit::convertQuantity($batchSize, (int) $formulation->batch_unit_id, (int) $product->unit_id);
+                if ($convertedBatchSize > 0) {
+                    $batchSize = $convertedBatchSize;
+                }
+            }
 
             // 1. Process Raw Materials
             if ($formulation->rawMaterials) {
@@ -63,7 +70,11 @@ class ProductionRequisitionService
                     }
 
                     $key = 'RM_' . $rm->id;
-                    $baseQty = (float) $frm->quantity;
+                    $baseQty = Unit::convertQuantity(
+                        (float) $frm->quantity,
+                        $frm->unit_id ? (int) $frm->unit_id : null,
+                        $rm->unit_id ? (int) $rm->unit_id : null
+                    );
                     $wastePercent = (float) ($frm->waste_percent ?? 0);
 
                     $qtyPerPiece = ($baseQty / $batchSize) * (1 + ($wastePercent / 100));

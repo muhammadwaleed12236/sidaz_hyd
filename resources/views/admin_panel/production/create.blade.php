@@ -407,6 +407,65 @@
 <script>
     const formulationsData = @json($formulations);
     const salesData = @json($sales);
+    const unitsMap = @json($unitsMap ?? []);
+
+    function getMetricUnitInfo(u) {
+        if (!u) return null;
+        const weightMap = {
+            'MG': 0.001, 'MILLIGRAM': 0.001, 'MILLIGRAMS': 0.001,
+            'G': 1, 'GM': 1, 'GMS': 1, 'GRAM': 1, 'GRAMS': 1,
+            'KG': 1000, 'KGS': 1000, 'KILOGRAM': 1000, 'KILOGRAMS': 1000,
+            'TON': 1000000, 'TONS': 1000000, 'MT': 1000000, 'TONNE': 1000000
+        };
+        const volumeMap = {
+            'ML': 1, 'MILLILITER': 1, 'MILLILITRE': 1, 'MILLILITERS': 1, 'MILLILITRES': 1,
+            'L': 1000, 'LT': 1000, 'LTR': 1000, 'LITER': 1000, 'LITRE': 1000, 'LITERS': 1000, 'LITRES': 1000
+        };
+        const candidates = [u.short_code, u.name].map(v => (v || '').toString().trim().toUpperCase()).filter(Boolean);
+        for (const c of candidates) {
+            if (weightMap[c] !== undefined) return { family: 'weight', factor: weightMap[c] };
+            if (volumeMap[c] !== undefined) return { family: 'volume', factor: volumeMap[c] };
+        }
+        return null;
+    }
+
+    function resolveUnitRoot(unitId) {
+        let factor = 1;
+        let currentId = unitId;
+        const visited = {};
+        while (currentId) {
+            if (visited[currentId]) break;
+            visited[currentId] = true;
+            const u = unitsMap[currentId];
+            if (!u) return null;
+            if (u.base_unit && u.base_unit != u.id) {
+                const cf = parseFloat(u.conversion_factor);
+                if (!cf || cf <= 0) return null;
+                factor *= cf;
+                currentId = u.base_unit;
+            } else {
+                return { root_id: u.id, factor: factor };
+            }
+        }
+        return null;
+    }
+
+    function convertUnitQty(qty, fromUnitId, toUnitId) {
+        if (!qty || !fromUnitId || !toUnitId || String(fromUnitId) === String(toUnitId)) {
+            return qty;
+        }
+        const fromRoot = resolveUnitRoot(fromUnitId);
+        const toRoot = resolveUnitRoot(toUnitId);
+        if (fromRoot && toRoot && String(fromRoot.root_id) === String(toRoot.root_id) && toRoot.factor > 0) {
+            return qty * (fromRoot.factor / toRoot.factor);
+        }
+        const fromMetric = getMetricUnitInfo(unitsMap[fromUnitId]);
+        const toMetric = getMetricUnitInfo(unitsMap[toUnitId]);
+        if (fromMetric && toMetric && fromMetric.family === toMetric.family && toMetric.factor > 0) {
+            return qty * (fromMetric.factor / toMetric.factor);
+        }
+        return qty;
+    }
 
     $(document).ready(function() {
         $('.select2').select2({ width: '100%' });
@@ -602,9 +661,11 @@
 
             const wastePct = parseFloat(item.waste_percent) || 0;
             const baseRecipeQty = parseFloat(item.quantity) || 0;
-            const qtyPerPiece = (baseRecipeQty / batchSize) * (1 + (wastePct / 100));
+            const convertedRecipeQty = convertUnitQty(baseRecipeQty, item.unit_id, rm.unit_id);
+            const qtyPerPiece = (convertedRecipeQty / batchSize) * (1 + (wastePct / 100));
             const requiredQty = qtyPerPiece * qtyToProduce;
             const currentStock = parseFloat(rm.current_stock) || 0;
+            const recipeUnitName = item.unit ? item.unit.name : (rm.unit ? rm.unit.name : 'Units');
             const unitName = rm.unit ? rm.unit.name : 'Units';
             const shortage = Math.max(0, requiredQty - currentStock);
 
@@ -626,8 +687,8 @@
                         ${rm.name || 'Material'}
                     </td>
                     <td class="text-end font-weight-bold text-secondary">
-                        ${formattedBaseRecipe} <span class="text-muted small">${unitName}</span>
-                        <small class="d-block text-muted" style="font-size: 0.68rem; font-weight: 500;">(${formattedPerPc} / Pc)</small>
+                        ${formattedBaseRecipe} <span class="text-muted small">${recipeUnitName}</span>
+                        <small class="d-block text-muted" style="font-size: 0.68rem; font-weight: 500;">(${formattedPerPc} ${unitName} / Pc)</small>
                     </td>
                     <td class="text-end font-weight-bold text-dark">
                         ${formattedRequired} <span class="text-muted small">${unitName}</span>

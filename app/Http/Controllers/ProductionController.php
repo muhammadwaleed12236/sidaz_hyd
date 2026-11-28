@@ -14,6 +14,7 @@ use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\StockMovement;
 use App\Models\SystemNotification;
+use App\Models\Unit;
 use App\Models\WarehouseStock;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -65,13 +66,15 @@ class ProductionController extends Controller
         $lastBatchId = ProductionBatch::max('id') ?? 0;
         $nextBatchNo = 'BATCH-' . date('Y') . '-' . str_pad($lastBatchId + 1, 4, '0', STR_PAD_LEFT);
 
-        $formulations = Formulation::with(['rawMaterials.rawMaterial.unit', 'packagingMaterials.packagingMaterial.unit'])
+        $formulations = Formulation::with(['batchUnit', 'rawMaterials.unit', 'rawMaterials.rawMaterial.unit', 'packagingMaterials.packagingMaterial.unit'])
             ->get()
             ->groupBy('product_id');
 
+        $unitsMap = Unit::all()->keyBy('id');
+
         $customers = \App\Models\Customer::where('status', 'active')->orWhereNull('status')->orderBy('customer_name')->get();
 
-        return view('admin_panel.production.create', compact('products', 'sales', 'customers', 'nextBatchNo', 'selectedSaleId', 'selectedProductId', 'formulations'));
+        return view('admin_panel.production.create', compact('products', 'sales', 'customers', 'nextBatchNo', 'selectedSaleId', 'selectedProductId', 'formulations', 'unitsMap'));
     }
 
     public function store(Request $request)
@@ -154,12 +157,12 @@ class ProductionController extends Controller
             // 1. Fetch formulation for finished product
             $formulation = Formulation::where('product_id', $product->id)
                 ->where('status', 'active')
-                ->with(['rawMaterials.rawMaterial.unit'])
+                ->with(['batchUnit', 'rawMaterials.unit', 'rawMaterials.rawMaterial.unit', 'packagingMaterials.packagingMaterial.unit'])
                 ->first();
 
             if (!$formulation) {
                 $formulation = Formulation::where('product_id', $product->id)
-                    ->with(['rawMaterials.rawMaterial.unit'])
+                    ->with(['batchUnit', 'rawMaterials.unit', 'rawMaterials.rawMaterial.unit', 'packagingMaterials.packagingMaterial.unit'])
                     ->latest()
                     ->first();
             }
@@ -169,6 +172,12 @@ class ProductionController extends Controller
             }
 
             $batchSize = (float) ($formulation->batch_size > 0 ? $formulation->batch_size : 1);
+            if ($formulation->batch_unit_id && is_numeric($product->unit_id)) {
+                $convertedBatchSize = Unit::convertQuantity($batchSize, (int) $formulation->batch_unit_id, (int) $product->unit_id);
+                if ($convertedBatchSize > 0) {
+                    $batchSize = $convertedBatchSize;
+                }
+            }
 
             // 2. Verify raw materials stock availability
             $rmConsumption = [];
@@ -176,7 +185,14 @@ class ProductionController extends Controller
                 $rm = $frm->rawMaterial;
                 if (!$rm) continue;
 
-                $qtyPerPiece = ($frm->quantity / $batchSize) * (1 + (($frm->waste_percent ?? 0) / 100));
+                // Convert formulation quantity from recipe unit ($frm->unit_id) to raw material stock/purchase unit ($rm->unit_id)
+                $recipeQtyInStockUnit = Unit::convertQuantity(
+                    (float) $frm->quantity,
+                    $frm->unit_id ? (int) $frm->unit_id : null,
+                    $rm->unit_id ? (int) $rm->unit_id : null
+                );
+
+                $qtyPerPiece = ($recipeQtyInStockUnit / $batchSize) * (1 + (($frm->waste_percent ?? 0) / 100));
                 $requiredRMQty = round($qtyPerPiece * $qtyToProduce, 4);
 
                 $currentRMStock = (float) ($rm->current_stock ?? 0);
