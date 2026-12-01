@@ -1723,7 +1723,9 @@
                         var lateDeduction = Math.round(parseFloat(response.attendance_breakdown?.deduction_details?.late_deduction || response.attendance_breakdown?.late_deduction) || 0);
                         var absentDeduction = Math.round(parseFloat(response.attendance_breakdown?.deduction_details?.absence_deduction || response.attendance_breakdown?.absence_deduction) || 0);
                         var earlyDeduction = Math.round(parseFloat(response.attendance_breakdown?.deduction_details?.early_deduction || response.attendance_breakdown?.early_deduction) || 0);
-                        var otherDeductions = Math.round((parseFloat(response.breakdown?.deductions?.fixed_deductions) || 0) + (parseFloat(response.breakdown?.deductions?.manual_deductions) || 0) + (parseFloat(response.breakdown?.deductions?.carried_forward) || 0));
+                        var fixedAndCarriedDeductions = Math.round((parseFloat(response.breakdown?.deductions?.fixed_deductions) || 0) + (parseFloat(response.breakdown?.deductions?.carried_forward) || 0));
+                        var manualDeductionsVal = Math.round(parseFloat(response.breakdown?.deductions?.manual_deductions) || 0);
+                        var otherDeductions = fixedAndCarriedDeductions + manualDeductionsVal;
 
                         var loanSummary = response.loan_summary || {};
                         var hasActiveLoan = loanSummary.has_active_loan || false;
@@ -1770,7 +1772,8 @@
                             <input type="hidden" id="grossEarningsHidden" value="${grossEarnings}">
                             <input type="hidden" id="overtimeHidden" name="overtime" value="${overtime}">
                             <input type="hidden" id="attendanceDeductionsHidden" name="attendance_deductions" value="${lateDeduction + absentDeduction + earlyDeduction}">
-                            <input type="hidden" id="manualDeductionsHidden" name="manual_deductions" value="${otherDeductions}">
+                            <input type="hidden" id="fixedCarriedDeductionsHidden" value="${fixedAndCarriedDeductions}">
+                            <input type="hidden" id="manualDeductionsHidden" name="manual_deductions" value="${manualDeductionsVal}">
                             <input type="hidden" id="loanDeductionHidden" name="loan_deduction" value="${defaultLoanCut}">
                             <input type="hidden" id="netSalaryHidden" name="net_salary" value="${netSalary}">
 
@@ -1845,9 +1848,15 @@
                                             <span class="text-muted">Other Deduction</span>
                                             <div class="input-group input-group-sm" style="width: 125px;">
                                                 <span class="input-group-text bg-light text-muted px-2">Rs.</span>
-                                                <input type="number" step="any" min="0" name="manual_deductions_input" class="form-control text-danger fw-bold text-end deduction-calc-input px-2 shadow-none" value="${otherDeductions}">
+                                                <input type="number" step="any" min="0" name="manual_deductions_input" class="form-control text-danger fw-bold text-end deduction-calc-input px-2 shadow-none" value="${manualDeductionsVal}">
                                             </div>
                                         </div>
+                                        ${fixedAndCarriedDeductions > 0 ? `
+                                        <div class="d-flex justify-content-between align-items-center py-1 small mb-1">
+                                            <span class="text-muted">Fixed / Carry-Forward</span>
+                                            <span class="fw-bold text-danger">Rs. ${formatCurrency(fixedAndCarriedDeductions)}</span>
+                                        </div>
+                                        ` : ''}
                                         <div class="d-flex justify-content-between align-items-center py-2 mt-2 border-top fw-bold text-danger">
                                             <span>Total Deductions</span>
                                             <span id="totalDeductionSpan">Rs. ${formatCurrency(totalDeduction)}</span>
@@ -1924,9 +1933,10 @@
                 var early = parseFloat($('input[name="early_deduction_input"]').val()) || 0;
                 var loan = parseFloat($('input[name="loan_deduction_input"]').val()) || 0;
                 var manual = parseFloat($('input[name="manual_deductions_input"]').val()) || 0;
+                var fixedCarried = parseFloat($('#fixedCarriedDeductionsHidden').val()) || 0;
 
                 var totalAttendance = late + absent + early;
-                var totalDeduction = totalAttendance + manual + loan;
+                var totalDeduction = totalAttendance + manual + loan + fixedCarried;
 
                 $('#attendanceDeductionsHidden').val(totalAttendance);
                 $('#manualDeductionsHidden').val(manual);

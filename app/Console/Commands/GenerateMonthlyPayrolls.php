@@ -43,12 +43,13 @@ class GenerateMonthlyPayrolls extends Command
         
         $this->info("Generating monthly payrolls for: {$month}");
 
-        $employees = Employee::with('salaryStructure')
-            ->whereHas('salaryStructure', function ($q) {
-                $q->whereIn('salary_type', ['salary', 'both']);
-            })
-            ->where('status', 'active')
-            ->get();
+        $employees = Employee::where('status', 'active')
+            ->get()
+            ->filter(function ($employee) {
+                $structure = $this->payrollService->getEffectiveSalaryStructure($employee);
+
+                return $structure && in_array($structure->salary_type, ['salary', 'both']);
+            });
 
         if ($employees->isEmpty()) {
             $this->warn('No salaried employees found.');
