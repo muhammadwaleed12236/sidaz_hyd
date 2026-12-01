@@ -75,14 +75,14 @@ class Shift extends Model
     /**
      * Get the effective weekly off days for this shift
      * Returns array of day numbers (0=Sun, 1=Mon ... 6=Sat)
-     * Defaults to [0] (Sunday) if not configured
+     * Defaults to [5] (Friday) if not configured
      */
     public function getWeeklyOffDaysArray(): array
     {
         if (!empty($this->weekly_off_days)) {
             return (array) $this->weekly_off_days;
         }
-        return [0]; // Default: Sunday only
+        return [5]; // Default: Friday only
     }
 
     /**

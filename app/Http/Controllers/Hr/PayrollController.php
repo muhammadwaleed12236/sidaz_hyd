@@ -790,9 +790,9 @@ class PayrollController extends Controller
 
     /**
      * Calculate working days in a date range (excluding employee-specific weekly off days)
-     * @param array $weeklyOffDays Day numbers (0=Sun, 1=Mon...6=Sat). Defaults to [0,6] (Sat+Sun)
+     * @param array $weeklyOffDays Day numbers (0=Sun, 1=Mon...6=Sat). Defaults to [5] (Friday)
      */
-    private function getWorkingDaysInRange($startDate, $endDate, array $weeklyOffDays = [0, 6]): int
+    private function getWorkingDaysInRange($startDate, $endDate, array $weeklyOffDays = [5]): int
     {
         $workingDays = 0;
         $current = $startDate->copy();

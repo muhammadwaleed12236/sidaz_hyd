@@ -384,7 +384,7 @@ class PayrollCalculationService
      * Calculate working days in a date range (excluding employee-specific weekly off days)
      * @param array $weeklyOffDays Day numbers (0=Sun, 1=Mon ... 6=Sat) to treat as off days
      */
-    private function getWorkingDaysInRange(Carbon $startDate, Carbon $endDate, array $weeklyOffDays = [0, 6]): int
+    private function getWorkingDaysInRange(Carbon $startDate, Carbon $endDate, array $weeklyOffDays = [5]): int
     {
         $workingDays = 0;
         $current = $startDate->copy();

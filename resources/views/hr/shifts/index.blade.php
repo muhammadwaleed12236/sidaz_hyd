@@ -166,7 +166,7 @@
                                         </span>
                                     @else
                                         <span class="hr-tag" style="background: #fee2e2; color: #dc2626; border: 1px solid #fca5a5;">
-                                            <i class="fa fa-moon me-1"></i>Off: Sun (default)
+                                            <i class="fa fa-moon me-1"></i>Off: Fri (default)
                                         </span>
                                     @endif
                                 </div>
@@ -339,9 +339,10 @@
             $('#createBtn').click(function() {
                 $('#shiftForm')[0].reset();
                 $('#edit_id').val('');
-                // Reset off day pills
+                // Default weekly off day: Friday (5)
                 $('.off-day-pill').removeClass('active');
                 $('.off-day-cb').prop('checked', false);
+                $('#off_day_5').prop('checked', true).closest('.off-day-pill').addClass('active');
                 $('#modalTitle').html('<i class="fa fa-clock"></i><span>Add Shift</span>');
                 $('#shiftModal').modal('show');
             });

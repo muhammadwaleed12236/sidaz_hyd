@@ -905,4 +905,72 @@ class AttendanceScenariosAndPayrollTest extends TestCase
         $this->assertEqualsWithDelta(20000.0, (float) $payroll->attendance_deductions, 0.01);
         $this->assertEqualsWithDelta(10080.0, (float) $payroll->net_salary, 0.01);
     }
+
+    public function test_default_weekly_off_is_friday_and_sunday_is_working_day(): void
+    {
+        $admin = $this->createAuthorizedHrUser();
+        $dept = Department::firstOrFail();
+        $desig = Designation::firstOrFail();
+
+        // Shift with NULL weekly_off_days must default to Friday [5]
+        $blankShift = Shift::create([
+            'name' => 'Blank Off Shift ' . uniqid(),
+            'start_time' => '08:30:00',
+            'end_time' => '18:00:00',
+            'grace_minutes' => 15,
+            'weekly_off_days' => null,
+            'is_default' => false,
+        ]);
+        $this->assertSame([5], $blankShift->getWeeklyOffDaysArray());
+
+        // Employee with NO shift_id and NO custom weekly_off_days must default to Friday [5]
+        $empNoShift = Employee::create([
+            'department_id' => $dept->id,
+            'designation_id' => $desig->id,
+            'shift_id' => null,
+            'weekly_off_days' => null,
+            'first_name' => 'DefaultOff',
+            'last_name' => 'Tester',
+            'email' => 'defaultoff.' . uniqid() . '@example.test',
+            'joining_date' => '2026-11-01',
+            'custom_salary' => 30000,
+            'status' => 'active',
+        ]);
+        $this->assertSame([5], $empNoShift->getWeeklyOffDays());
+
+        // Employee linked to a shift whose weekly_off_days is NULL also falls back to Friday [5]
+        $empBlankShift = $this->createEmployee($blankShift, [
+            'weekly_off_days' => null,
+            'joining_date' => '2026-11-01',
+        ]);
+        $this->assertSame([5], $empBlankShift->getWeeklyOffDays());
+
+        // Check every live active employee now defaults to Friday [5] (not Sunday [0])
+        foreach (Employee::with('shift')->where('status', 'active')->get() as $liveEmp) {
+            $offDays = $liveEmp->getWeeklyOffDays();
+            $this->assertContains(5, $offDays, "Employee #{$liveEmp->id} should have Friday (5) as off day");
+            $this->assertNotContains(0, $offDays, "Employee #{$liveEmp->id} should have Sunday (0) as working day");
+        }
+
+        // Friday 2026-11-06 is Weekly Off -> skipped by mark-absent & marked off-day in Daily Attendance
+        $this->actingAs($admin)->get(route('hr.attendance.index', ['date' => '2026-11-06']))
+            ->assertStatus(200)
+            ->assertSee('Weekly Off');
+        $this->actingAs($admin)->postJson(route('hr.attendance.mark-absent'), ['date' => '2026-11-06'])
+            ->assertStatus(200);
+        $this->assertNull(Attendance::where('employee_id', $empNoShift->id)->whereDate('date', '2026-11-06')->first());
+
+        // Sunday 2026-11-08 is a Working Day -> mark-absent creates Absent record if unmarked
+        $this->actingAs($admin)->postJson(route('hr.attendance.mark-absent'), ['date' => '2026-11-08'])
+            ->assertStatus(200);
+        $sunAtt = Attendance::where('employee_id', $empNoShift->id)->whereDate('date', '2026-11-08')->first();
+        $this->assertNotNull($sunAtt);
+        $this->assertSame('absent', $sunAtt->status);
+
+        // Nov 2026 has 30 days and 4 Fridays (06, 13, 20, 27) => 26 working days (Sundays included as working)
+        $calcService = app(PayrollCalculationService::class);
+        $payrollData = $calcService->calculateMonthlyPayroll($empNoShift, '2026-11');
+        $this->assertSame(26, $payrollData['attendance_breakdown']['total_working_days']);
+        $this->assertSame(26, $payrollData['attendance_breakdown']['days_absent']);
+    }
 }

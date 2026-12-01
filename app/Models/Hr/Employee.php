@@ -194,7 +194,7 @@ class Employee extends Model
     /**
      * Get the effective weekly off days for this employee.
      * Employee-level override takes priority over shift's weekly_off_days.
-     * Falls back to shift's setting, then defaults to [0] (Sunday).
+     * Falls back to shift's setting, then defaults to [5] (Friday).
      */
     public function getWeeklyOffDays(): array
     {
@@ -214,7 +214,7 @@ class Employee extends Model
             return (array) $defaultShift->weekly_off_days;
         }
 
-        return [0]; // Fallback: Sunday only
+        return [5]; // Fallback: Friday only
     }
 
     /**
