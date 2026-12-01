@@ -888,10 +888,16 @@ class SaleController extends Controller
             ->first();
 
         if ($journalEntry && $sale->customer_id) {
-            // Calculate Previous Balance: Sum of (Dr - Cr) for all entries BEFORE this one
+            // Calculate Previous Balance: Sum of (Dr - Cr) for all entries BEFORE this one chronologically
             $previousBalance = \App\Models\JournalEntry::where('party_type', \App\Models\Customer::class)
                 ->where('party_id', $sale->customer_id)
-                ->where('id', '<', $journalEntry->id)
+                ->where(function ($q) use ($journalEntry) {
+                    $q->where('entry_date', '<', $journalEntry->entry_date)
+                      ->orWhere(function ($sq) use ($journalEntry) {
+                          $sq->where('entry_date', $journalEntry->entry_date)
+                             ->where('id', '<', $journalEntry->id);
+                      });
+                })
                 ->sum(\Illuminate\Support\Facades\DB::raw('debit - credit'));
         } else {
             // Fallback if no journal entry (not posted yet)
@@ -982,10 +988,16 @@ class SaleController extends Controller
         $currentBalance = 0;
 
         if ($journalEntry && $sale->customer_id) {
-            // Calculate Previous Balance: Sum of (Dr - Cr) for all entries BEFORE this one
+            // Calculate Previous Balance: Sum of (Dr - Cr) for all entries BEFORE this one chronologically
             $previousBalance = \App\Models\JournalEntry::where('party_type', \App\Models\Customer::class)
                 ->where('party_id', $sale->customer_id)
-                ->where('id', '<', $journalEntry->id)
+                ->where(function ($q) use ($journalEntry) {
+                    $q->where('entry_date', '<', $journalEntry->entry_date)
+                      ->orWhere(function ($sq) use ($journalEntry) {
+                          $sq->where('entry_date', $journalEntry->entry_date)
+                             ->where('id', '<', $journalEntry->id);
+                      });
+                })
                 ->sum(\Illuminate\Support\Facades\DB::raw('debit - credit'));
         } else {
             // Fallback if no journal entry (legacy or draft)

@@ -71,6 +71,15 @@ class JournalEntryService
     }
 
     /**
+     * Reverse and delete a single journal entry, restoring its account balance.
+     */
+    public function reverseEntry(JournalEntry $entry): void
+    {
+        $this->updateAccountBalance($entry->account_id, $entry->credit, $entry->debit);
+        $entry->delete();
+    }
+
+    /**
      * Delete/reverse all journal entries for a given source model and restore account balances.
      */
     public function reverseEntriesForSource(Model $source)
@@ -80,8 +89,7 @@ class JournalEntryService
             ->get();
 
         foreach ($entries as $entry) {
-            $this->updateAccountBalance($entry->account_id, $entry->credit, $entry->debit);
-            $entry->delete();
+            $this->reverseEntry($entry);
         }
     }
 }

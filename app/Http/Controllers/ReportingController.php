@@ -1298,8 +1298,8 @@ class ReportingController extends Controller
                 ->pluck('party_id')
                 ->toArray();
 
-            // Also include customers with opening balance
-            $obCustomerIds = \App\Models\Customer::where('opening_balance', '>', 0)
+            // Also include customers with opening balance (both Dr and Cr)
+            $obCustomerIds = \App\Models\Customer::where('opening_balance', '!=', 0)
                 ->pluck('id')
                 ->toArray();
 

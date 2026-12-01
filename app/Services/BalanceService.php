@@ -36,6 +36,83 @@ class BalanceService
     }
 
     /**
+     * Batch get customer balances from journal entries keyed by customer ID.
+     *
+     * @param  array<int>  $customerIds
+     * @return array<int, float>
+     */
+    public function getCustomerBalances(array $customerIds): array
+    {
+        if (empty($customerIds)) {
+            return [];
+        }
+
+        return JournalEntry::where('party_type', Customer::class)
+            ->whereIn('party_id', $customerIds)
+            ->groupBy('party_id')
+            ->selectRaw('party_id, COALESCE(SUM(debit) - SUM(credit), 0) as balance')
+            ->pluck('balance', 'party_id')
+            ->map(fn ($bal) => (float) $bal)
+            ->all();
+    }
+
+    /**
+     * Synchronize a customer's Opening Balance journal entry (supports both Dr > 0 and Cr < 0).
+     */
+    public function syncCustomerOpeningBalance(Customer $customer): void
+    {
+        $opening = round((float) ($customer->opening_balance ?? 0), 2);
+        $expectedDebit = $opening > 0 ? $opening : 0.0;
+        $expectedCredit = $opening < 0 ? abs($opening) : 0.0;
+        $openingDate = '1999-12-31';
+
+        $existingEntries = JournalEntry::where('party_type', Customer::class)
+            ->where('party_id', $customer->id)
+            ->where('description', 'like', 'Opening Balance%')
+            ->orderBy('id')
+            ->get();
+
+        if ($existingEntries->count() === 1) {
+            $entry = $existingEntries->first();
+            $entryDate = $entry->entry_date instanceof \Carbon\Carbon
+                ? $entry->entry_date->format('Y-m-d')
+                : substr((string) $entry->entry_date, 0, 10);
+
+            if (
+                $opening != 0.0
+                && round((float) $entry->debit, 2) === $expectedDebit
+                && round((float) $entry->credit, 2) === $expectedCredit
+                && $entryDate === $openingDate
+            ) {
+                return;
+            }
+        } elseif ($existingEntries->isEmpty() && $opening == 0.0) {
+            return;
+        }
+
+        DB::transaction(function () use ($customer, $existingEntries, $opening, $expectedDebit, $expectedCredit, $openingDate) {
+            $journalService = app(JournalEntryService::class);
+
+            foreach ($existingEntries as $entry) {
+                $journalService->reverseEntry($entry);
+            }
+
+            if ($opening != 0.0) {
+                $arId = $this->getAccountsReceivableId();
+                $journalService->recordEntry(
+                    $customer,
+                    $arId,
+                    $expectedDebit,
+                    $expectedCredit,
+                    'Opening Balance',
+                    $openingDate,
+                    $customer
+                );
+            }
+        });
+    }
+
+    /**
      * Get customer balance before a specific date
      */
     public function getCustomerBalanceBeforeDate(int $customerId, string $date): float
@@ -63,13 +140,33 @@ class BalanceService
             ];
         }
 
-        // Get opening balance (balance before start date)
-        $openingBalance = $this->getCustomerBalanceBeforeDate($customerId, $startDate);
+        $excludeOpening = function ($query) {
+            $query->whereNull('description')
+                ->orWhere('description', 'not like', 'Opening Balance%');
+        };
 
-        // Get journal entries in range
+        // Brought-forward opening includes initial Opening Balance entry plus any prior-period transactions
+        $initialOpening = (float) (JournalEntry::where('party_type', Customer::class)
+            ->where('party_id', $customerId)
+            ->where('description', 'like', 'Opening Balance%')
+            ->selectRaw('COALESCE(SUM(debit) - SUM(credit), 0) as balance')
+            ->value('balance') ?? 0);
+
+        $priorTransactions = (float) (JournalEntry::where('party_type', Customer::class)
+            ->where('party_id', $customerId)
+            ->where($excludeOpening)
+            ->where('entry_date', '<', $startDate)
+            ->selectRaw('COALESCE(SUM(debit) - SUM(credit), 0) as balance')
+            ->value('balance') ?? 0);
+
+        $openingBalance = $initialOpening + $priorTransactions;
+
+        // Get non-opening journal entries in range
         $entries = JournalEntry::where('party_type', Customer::class)
             ->where('party_id', $customerId)
+            ->where($excludeOpening)
             ->whereBetween('entry_date', [$startDate, $endDate])
+            ->orderBy('entry_date', 'asc')
             ->orderBy('id', 'asc')
             ->get();
 
@@ -114,6 +211,30 @@ class BalanceService
             ->value('balance') ?? 0;
 
         return (float) $balance;
+    }
+
+    /**
+     * Batch get vendor balances from journal entries keyed by vendor ID.
+     *
+     * @param  array<int>  $vendorIds
+     * @return array<int, float>
+     */
+    public function getVendorBalances(array $vendorIds): array
+    {
+        if (empty($vendorIds)) {
+            return [];
+        }
+
+        $apId = $this->getAccountsPayableId();
+
+        return JournalEntry::where('party_type', \App\Models\Vendor::class)
+            ->whereIn('party_id', $vendorIds)
+            ->where('account_id', $apId)
+            ->groupBy('party_id')
+            ->selectRaw('party_id, COALESCE(SUM(credit) - SUM(debit), 0) as balance')
+            ->pluck('balance', 'party_id')
+            ->map(fn ($bal) => (float) $bal)
+            ->all();
     }
 
     /**

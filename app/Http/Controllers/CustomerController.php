@@ -53,11 +53,13 @@ class CustomerController extends Controller
     public function index()
     {
         $customers = Customer::latest()->get(); // no status filter
+        $balances = app(\App\Services\BalanceService::class)
+            ->getCustomerBalances($customers->pluck('id')->all());
 
-        // echo "<pre>";
-        // print_r($customers);
-        // echo "</pre>";
-        // dd();
+        foreach ($customers as $customer) {
+            $customer->current_balance = (float) ($balances[$customer->id] ?? 0);
+        }
+
         return view('admin_panel.customers.index', compact('customers'));
     }
 
@@ -73,10 +75,10 @@ class CustomerController extends Controller
     // Add this in CustomerController
     public function getCustomerLedger($id)
     {
-        $ledger = CustomerLedger::where('customer_id', $id)->latest()->first();
+        $balanceService = app(\App\Services\BalanceService::class);
 
         return response()->json([
-            'closing_balance' => $ledger->closing_balance,
+            'closing_balance' => $balanceService->getCustomerBalance((int) $id),
         ]);
     }
 
@@ -133,13 +135,15 @@ class CustomerController extends Controller
             $data['customer_id'] = 'CUST-'.str_pad(\App\Models\Customer::max('id') + 1, 4, '0', STR_PAD_LEFT);
         }
 
+        $data['opening_balance'] = (float) ($data['opening_balance'] ?? 0);
+
         // Customer create
         $customer = Customer::create($data);
 
         // Ledger me entry agar opening balance dia gaya ho
-        $opening = $data['opening_balance'] ?? 0;
+        $opening = $data['opening_balance'];
 
-        if ($opening > 0) {
+        if ($opening != 0) {
             CustomerLedger::create([
                 'customer_id' => $customer->id,
                 'admin_or_user_id' => Auth::id(),
@@ -147,25 +151,13 @@ class CustomerController extends Controller
                 'opening_balance' => $opening,
                 'closing_balance' => $opening,
             ]);
+        }
 
-            // ✅ Record Journal Entry for Opening Balance (Accounting)
-            try {
-                $balanceService = app(\App\Services\BalanceService::class);
-                $journalService = app(\App\Services\JournalEntryService::class);
-                $arId = $balanceService->getAccountsReceivableId();
-
-                $journalService->recordEntry(
-                    $customer,
-                    $arId,
-                    $opening, // Debit (Asset)
-                    0,        // Credit
-                    "Opening Balance",
-                    now()->format('Y-m-d'),
-                    $customer
-                );
-            } catch (\Exception $e) {
-                \Log::error("Customer Opening Balance Journal Error: " . $e->getMessage());
-            }
+        // ✅ Record Journal Entry for Opening Balance (Accounting - Dr & Cr)
+        try {
+            app(\App\Services\BalanceService::class)->syncCustomerOpeningBalance($customer);
+        } catch (\Exception $e) {
+            \Log::error("Customer Opening Balance Journal Error: " . $e->getMessage());
         }
 
         if ($request->ajax()) {
@@ -193,7 +185,18 @@ class CustomerController extends Controller
         $customer = Customer::findOrFail($id);
         $data = $request->except('_token');
 
+        if (array_key_exists('opening_balance', $data)) {
+            $data['opening_balance'] = (float) ($data['opening_balance'] ?? 0);
+        }
+
         $customer->update($data);
+
+        // ✅ Sync Journal Entry for Opening Balance (Accounting - Dr & Cr)
+        try {
+            app(\App\Services\BalanceService::class)->syncCustomerOpeningBalance($customer);
+        } catch (\Exception $e) {
+            \Log::error("Customer Opening Balance Update Sync Error: " . $e->getMessage());
+        }
 
         return redirect()->route('customers.index')->with('success', 'Customer updated successfully.');
     }

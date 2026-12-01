@@ -483,10 +483,13 @@
 
                     let totalDebit = 0;
                     let totalCredit = 0;
-                    let lastBalance = parseFloat(res.opening_balance);
+                    let lastBalance = parseFloat(res.opening_balance) || 0;
+                    let obLabel = lastBalance === 0 ? '' : (lastBalance > 0 ? 'Dr' : 'Cr');
+                    let obClass = lastBalance >= 0 ? 'balance-positive' : 'balance-negative';
+                    let obSuffixHtml = obLabel ? `<small class="text-muted" style="font-size:0.75em">${obLabel}</small>` : '';
 
                     // Update Top Metrics (Desktop & Mobile)
-                    let formattedOpening = 'Rs ' + lastBalance.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+                    let formattedOpening = 'Rs ' + Math.abs(lastBalance).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2}) + (obLabel ? ' ' + obLabel : '');
                     $('#pillOpeningBalance, #mobPillOpeningBalance').text(formattedOpening);
 
                     // Desktop Opening Row
@@ -498,8 +501,9 @@
                             <td class="text-start">Opening Balance (B/F)</td>
                             <td class="text-end">-</td>
                             <td class="text-end">-</td>
-                            <td class="text-end text-dark">
-                                Rs ${lastBalance.toLocaleString(undefined, {minimumFractionDigits: 2})} 
+                            <td class="text-end ${lastBalance === 0 ? 'text-dark' : obClass}">
+                                Rs ${Math.abs(lastBalance).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                                ${obSuffixHtml}
                             </td>
                         </tr>
                     `;
@@ -508,7 +512,7 @@
                         <div class="mob-card p-2.5 p-2 mb-2 bg-light">
                             <div class="d-flex justify-content-between align-items-center">
                                 <strong class="text-dark" style="font-size: 12.5px;">Opening Balance (B/F)</strong>
-                                <strong class="text-dark" style="font-size: 13px;">Rs ${lastBalance.toLocaleString(undefined, {minimumFractionDigits: 2})}</strong>
+                                <strong class="${lastBalance === 0 ? 'text-dark' : obClass}" style="font-size: 13px;">Rs ${Math.abs(lastBalance).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})} ${obLabel ? `<small>${obLabel}</small>` : ''}</strong>
                             </div>
                         </div>
                     `;

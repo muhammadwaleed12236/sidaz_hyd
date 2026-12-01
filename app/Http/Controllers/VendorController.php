@@ -13,9 +13,26 @@ use App\Models\Purchase;
 class VendorController extends Controller
 {
     // Show all vendors
-    public function index() {
-        $vendors = Vendor::all();
+    public function index()
+    {
+        $vendors = Vendor::orderByDesc('id')->get();
+        $balances = app(\App\Services\BalanceService::class)
+            ->getVendorBalances($vendors->pluck('id')->all());
+
+        foreach ($vendors as $vendor) {
+            $vendor->current_balance = (float) ($balances[$vendor->id] ?? 0);
+        }
+
         return view('admin_panel.vendors.index', compact('vendors'));
+    }
+
+    public function toggleStatus($id)
+    {
+        $vendor = Vendor::findOrFail($id);
+        $vendor->status = $vendor->status ? 0 : 1;
+        $vendor->save();
+
+        return redirect()->back()->with('success', 'Vendor status updated.');
     }
 
     // Show form to create a new vendor

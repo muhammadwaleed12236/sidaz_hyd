@@ -207,6 +207,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/vendor/edit/{id}', [VendorController::class, 'edit'])->middleware('permission:vendors.edit')->name('vendors.edit');
     Route::post('/vendor/store', [VendorController::class, 'store'])->name('vendors.store.ajax')->middleware('permission:vendors.create|vendors.edit');
     Route::get('/vendor/delete/{id}', [VendorController::class, 'delete'])->middleware('permission:vendors.delete');
+    Route::get('/vendor/toggle-status/{id}', [VendorController::class, 'toggleStatus'])->middleware('permission:vendors.edit')->name('vendors.toggleStatus');
     Route::get('/vendors-ledger', [VendorController::class, 'vendors_ledger'])->middleware('permission:vendors.view')->name('vendors-ledger');
     Route::get('/vendor/payments', [VendorController::class, 'vendor_payments'])->middleware('permission:vendors.view')->name('vendor.payments');
     Route::post('/vendor/payments', [VendorController::class, 'store_vendor_payment'])->middleware('permission:vendors.create')->name('vendor.payments.store');

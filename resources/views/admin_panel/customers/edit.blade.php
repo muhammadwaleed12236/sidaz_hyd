@@ -225,7 +225,7 @@
                                 value="{{ $customer->address }}">
                         </div>
                         <div class="input-group-modern" style="grid-column: span 3;">
-                            <label class="modern-label text-danger">Opening Balance (Dr)</label>
+                            <label class="modern-label text-danger">Opening Balance (+Dr / -Cr)</label>
                             <input type="number" step="0.01" class="modern-control" name="opening_balance"
                                 value="{{ $customer->opening_balance ?? 0 }}" style="border-color: #fca5a5; background: #fff1f2;">
                         </div>

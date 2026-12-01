@@ -156,12 +156,109 @@
     }
     .btn-act-view { background: #e0f2fe; color: #0284c7; border-color: #bae6fd; }
     .btn-act-view:hover { background: #0284c7; color: #fff; }
+    .btn-act-ledger { background: #eef2ff; color: #4338ca; border-color: #c7d2fe; }
+    .btn-act-ledger:hover { background: #4338ca; color: #fff; }
     .btn-act-edit { background: var(--erp-primary-lt); color: var(--erp-primary); border-color: #c7d2fe; }
     .btn-act-edit:hover { background: var(--erp-primary); color: #fff; }
     .btn-act-deact { background: var(--erp-danger-lt); color: #b91c1c; border-color: #fecaca; }
     .btn-act-deact:hover { background: #ef4444; color: #fff; }
     .btn-act-toggle { background: #f1f5f9; color: #475569; border-color: #cbd5e1; }
     .btn-act-toggle:hover { background: #e2e8f0; color: #0f172a; }
+
+    /* Status Filter Bar */
+    .erp-filter-bar {
+        padding: 10px 18px;
+        background: #f8fafc;
+        border-bottom: 1px solid var(--erp-border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+    .status-filter-group {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .filter-label {
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: var(--erp-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        margin-right: 4px;
+    }
+    .status-filter-btn {
+        border: 1px solid var(--erp-border);
+        background: #ffffff;
+        color: #475569;
+        font-size: 0.79rem;
+        font-weight: 600;
+        padding: 5px 12px;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+        transition: all .15s ease;
+    }
+    .status-filter-btn:hover {
+        border-color: #94a3b8;
+        color: var(--erp-text);
+        background: #f1f5f9;
+    }
+    .status-filter-btn.active {
+        background: var(--erp-primary);
+        border-color: var(--erp-primary);
+        color: #ffffff;
+        box-shadow: 0 1px 3px rgba(79,70,229,0.25);
+    }
+    .status-filter-btn.active[data-filter="active"] {
+        background: #059669;
+        border-color: #059669;
+        box-shadow: 0 1px 3px rgba(5,150,105,0.25);
+    }
+    .status-filter-btn.active[data-filter="inactive"] {
+        background: #475569;
+        border-color: #475569;
+        box-shadow: 0 1px 3px rgba(71,85,105,0.25);
+    }
+    .status-filter-btn .filter-count {
+        background: rgba(15, 23, 42, 0.08);
+        color: inherit;
+        padding: 1px 7px;
+        border-radius: 999px;
+        font-size: 0.72rem;
+        font-weight: 700;
+    }
+    .status-filter-btn.active .filter-count {
+        background: rgba(255, 255, 255, 0.22);
+        color: #ffffff;
+    }
+    .status-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        display: inline-block;
+    }
+    .status-dot-active { background: #10b981; }
+    .status-dot-inactive { background: #94a3b8; }
+    .status-filter-btn.active .status-dot { background: #ffffff; }
+
+    /* Balance tags */
+    .bal-tag {
+        display: inline-block;
+        font-size: 0.68rem;
+        font-weight: 700;
+        padding: 1px 6px;
+        border-radius: 4px;
+        margin-left: 4px;
+        vertical-align: middle;
+    }
+    .bal-dr { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+    .bal-cr { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
 
     /* Mobile view cards */
     .mobile-cust-cards { display: none; padding: 10px; }
@@ -200,6 +297,12 @@
     .cust-mcard-actions .btn-act { width: 100% !important; justify-content: center !important; height: 32px !important; font-size: 0.76rem !important; border-radius: 6px !important; }
 </style>
 
+@php
+    $totalCustomers = count($customers);
+    $activeCustomersCount = $customers->filter(fn($c) => strtolower((string) $c->status) === 'active')->count();
+    $inactiveCustomersCount = $totalCustomers - $activeCustomersCount;
+@endphp
+
 <div class="erp-page">
     <div class="container-fluid px-2">
         <div class="erp-card">
@@ -209,9 +312,9 @@
                 <div class="d-flex align-items-center flex-wrap gap-2">
                     <h1 class="page-head-title"><i class="fas fa-users text-primary me-1"></i> Customer Directory</h1>
                     <div class="head-kpis">
-                        <span class="kpi-pill">Total: <strong>{{ count($customers) }}</strong></span>
-                        <span class="kpi-pill success">Active: <strong>{{ $customers->where('status', 'active')->count() }}</strong></span>
-                        <span class="kpi-pill danger">Inactive: <strong>{{ $customers->where('status', '!=', 'active')->count() }}</strong></span>
+                        <span class="kpi-pill">Total: <strong>{{ $totalCustomers }}</strong></span>
+                        <span class="kpi-pill success">Active: <strong>{{ $activeCustomersCount }}</strong></span>
+                        <span class="kpi-pill danger">Inactive: <strong>{{ $inactiveCustomersCount }}</strong></span>
                     </div>
                 </div>
                 <div class="erp-hdr-actions">
@@ -234,6 +337,25 @@
                 </div>
             </div>
 
+            {{-- Status Filter Bar --}}
+            <div class="erp-filter-bar">
+                <div class="status-filter-group" id="customerStatusFilter" role="group" aria-label="Filter Customers by Status">
+                    <span class="filter-label"><i class="fas fa-filter me-1"></i> Status Filter:</span>
+                    <button type="button" class="status-filter-btn active" data-filter="all">
+                        All <span class="filter-count">{{ $totalCustomers }}</span>
+                    </button>
+                    <button type="button" class="status-filter-btn" data-filter="active">
+                        <span class="status-dot status-dot-active"></span> Active <span class="filter-count">{{ $activeCustomersCount }}</span>
+                    </button>
+                    <button type="button" class="status-filter-btn" data-filter="inactive">
+                        <span class="status-dot status-dot-inactive"></span> Inactive <span class="filter-count">{{ $inactiveCustomersCount }}</span>
+                    </button>
+                </div>
+                <div class="text-muted small" id="customerFilterHint">
+                    Showing all customers
+                </div>
+            </div>
+
             {{-- Desktop Table View --}}
             <div class="erp-table-wrap">
                 <table id="customerTable" class="table align-middle nowrap">
@@ -242,22 +364,34 @@
                             <th class="text-center" style="width: 70px;">Cust ID</th>
                             <th>Customer Name</th>
                             <th>Mobile</th>
-                            <th>Credit Limit</th>
+                            <th>Current Balance</th>
                             <th class="text-center">Status</th>
-                            <th class="text-center" style="width: 180px;">Actions</th>
+                            <th class="text-center" style="width: 210px;">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         @foreach ($customers as $customer)
-                            <tr>
+                            @php
+                                $isActive = strtolower((string) $customer->status) === 'active';
+                                $bal = (float) ($customer->current_balance ?? 0);
+                            @endphp
+                            <tr data-status="{{ $isActive ? 'active' : 'inactive' }}">
                                 <td class="text-center"><span class="cust-id-badge">#{{ $customer->customer_id }}</span></td>
                                 <td class="fw-semibold text-dark">{{ $customer->customer_name }}</td>
                                 <td><i class="fas fa-phone-alt me-1 text-muted" style="font-size:0.68rem;"></i> {{ $customer->mobile }}</td>
-                                <td class="fw-semibold text-primary">
-                                    {{ $customer->balance_range == 0 ? 'Unlimited' : 'Rs. ' . number_format($customer->balance_range, 0) }}
+                                <td data-order="{{ $bal }}">
+                                    @if($bal > 0)
+                                        <span class="fw-bold text-danger">Rs. {{ number_format($bal, 2) }}</span>
+                                        <span class="bal-tag bal-dr">Dr</span>
+                                    @elseif($bal < 0)
+                                        <span class="fw-bold text-success">Rs. {{ number_format(abs($bal), 2) }}</span>
+                                        <span class="bal-tag bal-cr">Cr</span>
+                                    @else
+                                        <span class="fw-semibold text-muted">Rs. 0.00</span>
+                                    @endif
                                 </td>
                                 <td class="text-center">
-                                    @if(strtolower($customer->status) === 'active')
+                                    @if($isActive)
                                         <span class="status-badge status-active"><i class="fas fa-circle me-1" style="font-size: 7px;"></i> Active</span>
                                     @else
                                         <span class="status-badge status-inactive"><i class="fas fa-circle me-1" style="font-size: 7px;"></i> Inactive</span>
@@ -280,10 +414,15 @@
                                             <a href="{{ route('customers.toggleStatus', $customer->id) }}"
                                                 class="btn-act btn-act-toggle"
                                                 title="Toggle Active Status">
-                                                <i class="fa-solid {{ strtolower($customer->status) === 'active' ? 'fa-toggle-on text-success' : 'fa-toggle-off text-muted' }}"></i>
+                                                <i class="fa-solid {{ $isActive ? 'fa-toggle-on text-success' : 'fa-toggle-off text-muted' }}"></i>
                                             </a>
                                         @endcan
                                         @can('customers.view')
+                                            <a href="{{ route('customers.ledger', ['customer_id' => $customer->id]) }}"
+                                                class="btn-act btn-act-ledger"
+                                                title="View Customer Ledger">
+                                                <i class="fas fa-book"></i>
+                                            </a>
                                             <a href="{{ route('customer.payments') }}" class="btn-act btn-act-view" title="Customer Payments">
                                                 <i class="fas fa-receipt"></i>
                                             </a>
@@ -299,7 +438,11 @@
             {{-- Mobile Cards View (< 768px) --}}
             <div class="mobile-cust-cards">
                 @foreach ($customers as $customer)
-                    <div class="cust-mcard">
+                    @php
+                        $isActive = strtolower((string) $customer->status) === 'active';
+                        $bal = (float) ($customer->current_balance ?? 0);
+                    @endphp
+                    <div class="cust-mcard" data-status="{{ $isActive ? 'active' : 'inactive' }}">
                         <div class="cust-mcard-hd">
                             <div>
                                 <span class="cust-id-badge">#{{ $customer->customer_id }}</span>
@@ -307,7 +450,7 @@
                                 <div class="text-muted small mt-1"><i class="fas fa-phone-alt me-1"></i> {{ $customer->mobile }}</div>
                             </div>
                             <div>
-                                @if(strtolower($customer->status) === 'active')
+                                @if($isActive)
                                     <span class="status-badge status-active">Active</span>
                                 @else
                                     <span class="status-badge status-inactive">Inactive</span>
@@ -317,9 +460,17 @@
 
                         <div class="cust-mcard-body">
                             <div>
-                                <div style="font-size:0.65rem; font-weight:700; color:var(--erp-muted); text-transform:uppercase;">Credit Limit</div>
-                                <div class="fw-bold text-primary fs-6">
-                                    {{ $customer->balance_range == 0 ? 'Unlimited' : 'Rs. ' . number_format($customer->balance_range, 0) }}
+                                <div style="font-size:0.65rem; font-weight:700; color:var(--erp-muted); text-transform:uppercase;">Current Balance</div>
+                                <div class="fs-6">
+                                    @if($bal > 0)
+                                        <span class="fw-bold text-danger">Rs. {{ number_format($bal, 2) }}</span>
+                                        <span class="bal-tag bal-dr">Dr</span>
+                                    @elseif($bal < 0)
+                                        <span class="fw-bold text-success">Rs. {{ number_format(abs($bal), 2) }}</span>
+                                        <span class="bal-tag bal-cr">Cr</span>
+                                    @else
+                                        <span class="fw-bold text-muted">Rs. 0.00</span>
+                                    @endif
                                 </div>
                             </div>
                         </div>
@@ -332,7 +483,12 @@
                             @endcan
                             @can('customers.edit')
                                 <a href="{{ route('customers.toggleStatus', $customer->id) }}" class="btn-act btn-act-toggle">
-                                    <i class="fa-solid {{ strtolower($customer->status) === 'active' ? 'fa-toggle-on text-success' : 'fa-toggle-off' }}"></i> Toggle Status
+                                    <i class="fa-solid {{ $isActive ? 'fa-toggle-on text-success' : 'fa-toggle-off' }}"></i> Toggle Status
+                                </a>
+                            @endcan
+                            @can('customers.view')
+                                <a href="{{ route('customers.ledger', ['customer_id' => $customer->id]) }}" class="btn-act btn-act-ledger">
+                                    <i class="fas fa-book"></i> Ledger
                                 </a>
                             @endcan
                         </div>
@@ -347,10 +503,30 @@
 @endsection
 
 @section('js')
+@php
+    $reqStatus = strtolower((string) request('status', 'all'));
+    $initialStatus = in_array($reqStatus, ['all', 'active', 'inactive'], true) ? $reqStatus : 'all';
+@endphp
 <script>
     $(document).ready(function() {
-        if($('#customerTable').length) {
-            $('#customerTable').DataTable({
+        var activeStatusFilter = @json($initialStatus);
+        var filterLabels = {
+            all: 'Showing all customers',
+            active: 'Showing active customers only',
+            inactive: 'Showing inactive customers only'
+        };
+
+        $.fn.dataTable.ext.search.push(function(settings, data, dataIndex) {
+            if (settings.nTable.id !== 'customerTable') return true;
+            if (activeStatusFilter === 'all') return true;
+            var rowNode = settings.aoData[dataIndex].nTr;
+            if (!rowNode) return true;
+            return ($(rowNode).attr('data-status') || '').toLowerCase() === activeStatusFilter;
+        });
+
+        var table = null;
+        if ($('#customerTable').length) {
+            table = $('#customerTable').DataTable({
                 "pageLength": 10,
                 "lengthMenu": [5, 10, 25, 50, 100],
                 "order": [[0, 'desc']],
@@ -360,6 +536,28 @@
                 }
             });
         }
+
+        function applyCustomerStatusFilter(filterVal) {
+            activeStatusFilter = filterVal;
+            $('#customerStatusFilter .status-filter-btn').removeClass('active');
+            $('#customerStatusFilter .status-filter-btn[data-filter="' + filterVal + '"]').addClass('active');
+            $('#customerFilterHint').text(filterLabels[filterVal] || filterLabels.all);
+
+            if (table) {
+                table.draw();
+            }
+
+            $('.cust-mcard').each(function() {
+                var cardStatus = ($(this).attr('data-status') || '').toLowerCase();
+                $(this).toggle(filterVal === 'all' || cardStatus === filterVal);
+            });
+        }
+
+        $('#customerStatusFilter .status-filter-btn').on('click', function() {
+            applyCustomerStatusFilter($(this).data('filter'));
+        });
+
+        applyCustomerStatusFilter(activeStatusFilter);
     });
 </script>
 @endsection
