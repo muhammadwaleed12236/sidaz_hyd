@@ -57,9 +57,11 @@ class BalanceService
     }
 
     /**
-     * Synchronize a customer's Opening Balance journal entry (supports both Dr > 0 and Cr < 0).
+     * Inspect whether a customer's Opening Balance journal entry matches customers.opening_balance.
+     *
+     * @return array{needs_sync: bool, opening: float, expected_debit: float, expected_credit: float, opening_date: string, existing_entries: \Illuminate\Database\Eloquent\Collection}
      */
-    public function syncCustomerOpeningBalance(Customer $customer): void
+    protected function inspectCustomerOpeningBalance(Customer $customer): array
     {
         $opening = round((float) ($customer->opening_balance ?? 0), 2);
         $expectedDebit = $opening > 0 ? $opening : 0.0;
@@ -72,44 +74,113 @@ class BalanceService
             ->orderBy('id')
             ->get();
 
-        if ($existingEntries->count() === 1) {
+        $inSync = false;
+        if ($existingEntries->count() === 1 && $opening != 0.0) {
             $entry = $existingEntries->first();
             $entryDate = $entry->entry_date instanceof \Carbon\Carbon
                 ? $entry->entry_date->format('Y-m-d')
                 : substr((string) $entry->entry_date, 0, 10);
 
-            if (
-                $opening != 0.0
-                && round((float) $entry->debit, 2) === $expectedDebit
+            $inSync = round((float) $entry->debit, 2) === $expectedDebit
                 && round((float) $entry->credit, 2) === $expectedCredit
-                && $entryDate === $openingDate
-            ) {
-                return;
-            }
+                && $entryDate === $openingDate;
         } elseif ($existingEntries->isEmpty() && $opening == 0.0) {
-            return;
+            $inSync = true;
         }
 
-        DB::transaction(function () use ($customer, $existingEntries, $opening, $expectedDebit, $expectedCredit, $openingDate) {
+        return [
+            'needs_sync' => ! $inSync,
+            'opening' => $opening,
+            'expected_debit' => $expectedDebit,
+            'expected_credit' => $expectedCredit,
+            'opening_date' => $openingDate,
+            'existing_entries' => $existingEntries,
+        ];
+    }
+
+    /**
+     * Apply the Opening Balance journal entry synchronization for a customer.
+     */
+    protected function applyCustomerOpeningBalanceSync(Customer $customer, array $state): void
+    {
+        DB::transaction(function () use ($customer, $state) {
             $journalService = app(JournalEntryService::class);
 
-            foreach ($existingEntries as $entry) {
+            foreach ($state['existing_entries'] as $entry) {
                 $journalService->reverseEntry($entry);
             }
 
-            if ($opening != 0.0) {
+            if ($state['opening'] != 0.0) {
                 $arId = $this->getAccountsReceivableId();
                 $journalService->recordEntry(
                     $customer,
                     $arId,
-                    $expectedDebit,
-                    $expectedCredit,
+                    $state['expected_debit'],
+                    $state['expected_credit'],
                     'Opening Balance',
-                    $openingDate,
+                    $state['opening_date'],
                     $customer
                 );
             }
         });
+    }
+
+    /**
+     * Synchronize a customer's Opening Balance journal entry (supports both Dr > 0 and Cr < 0).
+     */
+    public function syncCustomerOpeningBalance(Customer $customer): void
+    {
+        $state = $this->inspectCustomerOpeningBalance($customer);
+
+        if (! $state['needs_sync']) {
+            return;
+        }
+
+        $this->applyCustomerOpeningBalanceSync($customer, $state);
+    }
+
+    /**
+     * Synchronize Opening Balance journal entries for all customers.
+     *
+     * @return array{checked: int, synced: int, already_synced: int, synced_customers: array<int, array<string, mixed>>}
+     */
+    public function syncAllCustomerOpeningBalances(bool $dryRun = false): array
+    {
+        $checked = 0;
+        $synced = 0;
+        $alreadySynced = 0;
+        $syncedCustomers = [];
+
+        Customer::orderBy('id')->chunkById(100, function ($customers) use ($dryRun, &$checked, &$synced, &$alreadySynced, &$syncedCustomers) {
+            foreach ($customers as $customer) {
+                $checked++;
+                $state = $this->inspectCustomerOpeningBalance($customer);
+
+                if (! $state['needs_sync']) {
+                    $alreadySynced++;
+                    continue;
+                }
+
+                $synced++;
+                $syncedCustomers[] = [
+                    'id' => $customer->id,
+                    'customer_id' => $customer->customer_id,
+                    'customer_name' => $customer->customer_name,
+                    'opening_balance' => $state['opening'],
+                ];
+
+                if (! $dryRun) {
+                    $this->applyCustomerOpeningBalanceSync($customer, $state);
+                }
+            }
+        });
+
+        return [
+            'checked' => $checked,
+            'synced' => $synced,
+            'already_synced' => $alreadySynced,
+            'synced_customers' => $syncedCustomers,
+        ];
     }
 
     /**

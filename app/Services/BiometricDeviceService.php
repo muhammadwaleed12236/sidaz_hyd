@@ -12,6 +12,21 @@ use Illuminate\Support\Facades\Log;
 class BiometricDeviceService
 {
     /**
+     * Metadata from the last direct ZKTeco stream pull (for completeness reporting).
+     */
+    protected array $lastPullStats = [
+        'complete' => true,
+        'received' => 0,
+        'expected' => 0,
+        'attempts' => 0,
+    ];
+
+    public function getLastPullStats(): array
+    {
+        return $this->lastPullStats;
+    }
+
+    /**
      * Determine whether the device uses ZKTeco protocol
      */
     public function isZkTeco(BiometricDevice $device): bool
@@ -164,108 +179,153 @@ class BiometricDeviceService
 
     /**
      * Directly pull attendance logs from ZKTeco device via binary UDP stream.
-     * High-speed, self-contained, and independent of vendor library variations.
+     * High-speed, self-contained, retries on WAN UDP packet drops, and parses both
+     * aligned 40-byte records and sliding-window fallback records.
      */
     public function getZkTecoAttendanceLogsDirect(BiometricDevice $device): array
     {
-        $zk = null;
-        for ($attempt = 1; $attempt <= 3; $attempt++) {
-            $zk = $this->getZkClient($device, 6);
-            if ($zk->connect()) {
+        $bestPackets = [];
+        $bestBytes = 0;
+        $bestReceived = 0;
+        $attemptsUsed = 0;
+
+        for ($pullTry = 1; $pullTry <= 3; $pullTry++) {
+            $attemptsUsed = $pullTry;
+            $zk = null;
+            for ($attempt = 1; $attempt <= 3; $attempt++) {
+                $zk = $this->getZkClient($device, 6);
+                if ($zk->connect()) {
+                    break;
+                }
+                if ($attempt < 3) {
+                    sleep(1);
+                }
+            }
+
+            if (! $zk || ! $zk->_zkclient) {
+                if ($pullTry === 3 && empty($bestPackets)) {
+                    throw new Exception("Device '{$device->name}' ({$device->ip_address}:{$device->port}) is offline or unreachable.");
+                }
+                sleep(1);
+                continue;
+            }
+
+            $packets = [];
+            $bytes = 0;
+            $received = 0;
+            try {
+                $session = false;
+                for ($attempt = 1; $attempt <= 3; $attempt++) {
+                    $session = $zk->_command(\Fsuuaas\Zkteco\Lib\Helper\Util::CMD_ATT_LOG_RRQ, '', \Fsuuaas\Zkteco\Lib\Helper\Util::COMMAND_TYPE_DATA);
+                    if ($session !== false) {
+                        break;
+                    }
+                    usleep(200000);
+                }
+
+                $bytes = (int) \Fsuuaas\Zkteco\Lib\Helper\Util::getSize($zk);
+                if (! $bytes) {
+                    Log::warning("ZKTeco device '{$device->name}' returned 0 bytes on pull try {$pullTry}.");
+                } else {
+                    $streamTimeout = ['sec' => 1, 'usec' => 500000];
+                    @socket_set_option($zk->_zkclient, SOL_SOCKET, SO_RCVBUF, 2097152);
+                    @socket_set_option($zk->_zkclient, SOL_SOCKET, SO_RCVTIMEO, $streamTimeout);
+
+                    $consecutiveErrors = 0;
+                    while ($bytes > $received) {
+                        $dataRec = '';
+                        $ret = @socket_recvfrom($zk->_zkclient, $dataRec, 1032, 0, $zk->_ip, $zk->_port);
+                        if ($ret === false) {
+                            $consecutiveErrors++;
+                            if ($received >= ($bytes - 8192) || $consecutiveErrors >= 10) {
+                                break;
+                            }
+                            usleep(50000);
+                            continue;
+                        }
+                        $consecutiveErrors = 0;
+                        if (strlen($dataRec) <= 8) {
+                            if ($received >= ($bytes - 8192)) {
+                                break;
+                            }
+                            continue;
+                        }
+                        $packets[] = $dataRec;
+                        $received += (count($packets) === 1 ? strlen($dataRec) : strlen($dataRec) - 8);
+                    }
+
+                    Log::info("ZKTeco attendance stream for {$device->name} (try {$pullTry}): collected " . count($packets) . " packets ({$received}/{$bytes} bytes).");
+                }
+            } finally {
+                $zk->disconnect();
+            }
+
+            if ($received > $bestReceived) {
+                $bestPackets = $packets;
+                $bestBytes = $bytes;
+                $bestReceived = $received;
+            }
+
+            if ($bytes > 0 && $received >= $bytes) {
                 break;
             }
-            if ($attempt < 3) {
+
+            if ($pullTry < 3) {
                 sleep(1);
             }
         }
 
-        if (! $zk || ! $zk->_zkclient) {
-            throw new Exception("Device '{$device->name}' ({$device->ip_address}:{$device->port}) is offline or unreachable.");
-        }
+        $this->lastPullStats = [
+            'complete' => ($bestBytes > 0 && $bestReceived >= $bestBytes),
+            'received' => $bestReceived,
+            'expected' => $bestBytes,
+            'attempts' => $attemptsUsed,
+        ];
 
-        $packets = [];
-        try {
-            $session = false;
-            for ($attempt = 1; $attempt <= 3; $attempt++) {
-                $session = $zk->_command(\Fsuuaas\Zkteco\Lib\Helper\Util::CMD_ATT_LOG_RRQ, '', \Fsuuaas\Zkteco\Lib\Helper\Util::COMMAND_TYPE_DATA);
-                if ($session !== false) {
-                    break;
-                }
-                usleep(200000);
-            }
-
-            $bytes = \Fsuuaas\Zkteco\Lib\Helper\Util::getSize($zk);
-            if (! $bytes) {
-                Log::warning("ZKTeco device '{$device->name}' returned 0 bytes for attendance stream.");
-                return [];
-            }
-
-            $streamTimeout = ['sec' => 1, 'usec' => 500000];
-            @socket_set_option($zk->_zkclient, SOL_SOCKET, SO_RCVBUF, 2097152);
-            @socket_set_option($zk->_zkclient, SOL_SOCKET, SO_RCVTIMEO, $streamTimeout);
-
-            $received = 0;
-            $consecutiveErrors = 0;
-
-            while ($bytes > $received) {
-                $dataRec = '';
-                $ret = @socket_recvfrom($zk->_zkclient, $dataRec, 1032, 0, $zk->_ip, $zk->_port);
-                if ($ret === false) {
-                    $consecutiveErrors++;
-                    if ($received >= ($bytes - 8192) || $consecutiveErrors >= 10) {
-                        break;
-                    }
-                    usleep(50000);
-                    continue;
-                }
-                $consecutiveErrors = 0;
-                if (strlen($dataRec) <= 8) {
-                    if ($received >= ($bytes - 8192)) {
-                        break; // End packet
-                    }
-                    continue;
-                }
-                $packets[] = $dataRec;
-                $received += (count($packets) === 1 ? strlen($dataRec) : strlen($dataRec) - 8);
-            }
-
-            Log::info("ZKTeco attendance stream for {$device->name}: collected " . count($packets) . " packets ({$received}/{$bytes} bytes).");
-        } finally {
-            $zk->disconnect();
-        }
-
-        if (empty($packets)) {
+        if (empty($bestPackets)) {
             return [];
         }
 
+        return $this->parseZkTecoAttendancePackets($bestPackets, $bestBytes);
+    }
+
+    /**
+     * Parse raw ZKTeco UDP stream packets into normalized attendance punch records.
+     */
+    public function parseZkTecoAttendancePackets(array $packets, int $expectedTotalBytes = 0): array
+    {
         $fullPayload = '';
         foreach ($packets as $idx => $p) {
-            $payload = ($idx === 0) ? substr($p, 10) : substr($p, 8);
-            $fullPayload .= $payload;
+            if ($idx === 0 && strlen($p) >= 12) {
+                $declaredSize = unpack('V', substr($p, 8, 4))[1];
+                // Packet 0 carries an 8-byte ZK header + 4-byte total payload size before record 0
+                if (($expectedTotalBytes > 0 && $declaredSize === ($expectedTotalBytes - 4)) || ($declaredSize > 0 && $declaredSize % 40 === 0)) {
+                    $fullPayload .= substr($p, 12);
+                    continue;
+                }
+            }
+            $fullPayload .= substr($p, 8);
         }
 
         $allLogs = [];
         $seen = [];
         $totalBytes = strlen($fullPayload);
 
-        // 1. Standard 40-byte stride (fast primary pass)
+        // 1. Standard 40-byte stride (fast primary pass at true record offsets)
         $offset = 0;
         while ($offset + 40 <= $totalBytes) {
             $rec = substr($fullPayload, $offset, 40);
             $offset += 40;
 
-            $u = unpack('H78', substr($rec, 0, 39));
-            $u1 = hexdec(substr($u[1], 4, 2));
-            $u2 = hexdec(substr($u[1], 6, 2));
-            $uid = $u1 + ($u2 * 256);
-            $id = trim(str_replace(chr(0), '', hex2bin(substr($u[1], 8, 18))));
-            $state = hexdec(substr($u[1], 56, 2));
-            $timeVal = hexdec(\Fsuuaas\Zkteco\Lib\Helper\Util::reverseHex(substr($u[1], 58, 8)));
+            $uid = unpack('v', substr($rec, 0, 2))[1];
+            $id = trim(str_replace("\0", '', substr($rec, 2, 9)));
+            $state = ord($rec[26]);
+            $timeVal = unpack('V', substr($rec, 27, 4))[1];
             $timestamp = \Fsuuaas\Zkteco\Lib\Helper\Util::decodeTime($timeVal);
 
-            if (!empty($id) && is_numeric($id) && (int)$id > 0 && (int)$id < 2000 && !empty($timestamp) && !str_starts_with($timestamp, '2000-') && !str_starts_with($timestamp, '1970-')) {
+            if (! empty($id) && is_numeric($id) && (int) $id > 0 && (int) $id < 10000 && ! empty($timestamp) && preg_match('/^(202[4-9]|203\d)-/', $timestamp)) {
                 $key = $id . '_' . $timestamp;
-                if (!isset($seen[$key])) {
+                if (! isset($seen[$key])) {
                     $seen[$key] = true;
                     $allLogs[] = [
                         'id' => $id,
@@ -277,33 +337,28 @@ class BiometricDeviceService
             }
         }
 
-        // 2. Sliding window byte scanner: searches for valid ZKTeco timestamps
-        // Guarantees zero missed punches even if internet packet loss causes stream misalignment
-        for ($i = 0; $i + 4 <= $totalBytes; $i++) {
+        // 2. Sliding window byte scanner: recovers records after mid-stream UDP packet loss
+        for ($i = 27; $i + 13 <= $totalBytes; $i++) {
             $val = unpack('V', substr($fullPayload, $i, 4))[1];
-            if ($val >= 750000000 && $val <= 950000000) {
+            if ($val >= 750000000 && $val <= 1200000000) {
                 $timeStr = \Fsuuaas\Zkteco\Lib\Helper\Util::decodeTime($val);
-                if (preg_match('/^202[456]-\d\d-\d\d \d\d:\d\d:\d\d$/', $timeStr)) {
-                    $recStart = $i - 29;
-                    if ($recStart >= 0 && $recStart + 40 <= $totalBytes) {
-                        $rec = substr($fullPayload, $recStart, 40);
-                        $u = unpack('H78', substr($rec, 0, 39));
-                        $u1 = hexdec(substr($u[1], 4, 2));
-                        $u2 = hexdec(substr($u[1], 6, 2));
-                        $uid = $u1 + ($u2 * 256);
-                        $id = trim(str_replace(chr(0), '', hex2bin(substr($u[1], 8, 18))));
-                        $state = hexdec(substr($u[1], 56, 2));
-                        if (is_numeric($id) && (int)$id > 0 && (int)$id < 2000) {
-                            $key = $id . '_' . $timeStr;
-                            if (!isset($seen[$key])) {
-                                $seen[$key] = true;
-                                $allLogs[] = [
-                                    'id' => $id,
-                                    'timestamp' => $timeStr,
-                                    'state' => (int) $state,
-                                    'uid' => (string) $uid,
-                                ];
-                            }
+                if (preg_match('/^(202[4-9]|203\d)-\d\d-\d\d \d\d:\d\d:\d\d$/', $timeStr)) {
+                    $recStart = $i - 27;
+                    $rec = substr($fullPayload, $recStart, 40);
+                    $uid = unpack('v', substr($rec, 0, 2))[1];
+                    $id = trim(str_replace("\0", '', substr($rec, 2, 9)));
+                    $state = ord($rec[26]);
+
+                    if (! empty($id) && is_numeric($id) && (int) $id > 0 && (int) $id < 10000) {
+                        $key = $id . '_' . $timeStr;
+                        if (! isset($seen[$key])) {
+                            $seen[$key] = true;
+                            $allLogs[] = [
+                                'id' => $id,
+                                'timestamp' => $timeStr,
+                                'state' => (int) $state,
+                                'uid' => (string) $uid,
+                            ];
                         }
                     }
                 }

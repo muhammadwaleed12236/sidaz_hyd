@@ -325,9 +325,25 @@ $(document).ready(function() {
             bodyHtml = '<tr><td colspan="9" class="text-center py-4 text-muted">No material stock movements found for selected filters.</td></tr>';
         } else {
             res.data.forEach((m, idx) => {
-                let typeBadge = m.type === 'in' 
-                    ? '<span class="badge-in"><i class="fas fa-arrow-down me-1"></i> PURCHASE IN</span>'
-                    : '<span class="badge-out"><i class="fas fa-arrow-up me-1"></i> PRODUCTION OUT</span>';
+                let typeBadge = '';
+                const refType = (m.ref_type || '').toUpperCase();
+                if (refType === 'PURCHASE') {
+                    typeBadge = '<span class="badge-in"><i class="fas fa-arrow-down me-1"></i> PURCHASE IN</span>';
+                } else if (refType === 'RETURN_TO_STORE') {
+                    typeBadge = '<span class="badge" style="background:#f0fdfa; color:#0f766e; border:1px solid #5eead4; border-radius:12px; padding:2px 8px; font-weight:700; font-size:.74rem;"><i class="fas fa-undo me-1"></i> RETURN TO STORE</span>';
+                } else if (refType === 'MANUAL_IN') {
+                    typeBadge = '<span class="badge-in"><i class="fas fa-plus-circle me-1"></i> MANUAL IN</span>';
+                } else if (refType === 'PRODUCTION_REJECTION') {
+                    typeBadge = '<span class="badge-out" style="background:#fee2e2; color:#991b1b; border-color:#f87171;"><i class="fas fa-exclamation-triangle me-1"></i> REJECTION / WASTAGE</span>';
+                } else if (refType === 'MANUAL_OUT') {
+                    typeBadge = '<span class="badge-out"><i class="fas fa-minus-circle me-1"></i> MANUAL OUT</span>';
+                } else if (refType === 'MANUAL_ADJUSTMENT') {
+                    typeBadge = '<span class="badge" style="background:#f5f3ff; color:#6d28d9; border:1px solid #c4b5fd; border-radius:12px; padding:2px 8px; font-weight:700; font-size:.74rem;"><i class="fas fa-sliders-h me-1"></i> STOCK ADJUST</span>';
+                } else if (m.type === 'in') {
+                    typeBadge = '<span class="badge-in"><i class="fas fa-arrow-down me-1"></i> STOCK IN</span>';
+                } else {
+                    typeBadge = '<span class="badge-out"><i class="fas fa-arrow-up me-1"></i> PRODUCTION OUT</span>';
+                }
 
                 bodyHtml += `
                     <tr>

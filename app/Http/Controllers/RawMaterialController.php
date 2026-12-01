@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\HandlesMaterialStockAdjustment;
 use App\Models\RawMaterial;
 use App\Models\Hr\Department;
 use App\Models\Unit;
@@ -10,6 +11,7 @@ use Illuminate\Support\Facades\Validator;
 
 class RawMaterialController extends Controller
 {
+    use HandlesMaterialStockAdjustment;
     /**
      * Display a listing of the raw materials.
      */
@@ -91,5 +93,21 @@ class RawMaterialController extends Controller
         } else {
             return response()->json(['error' => 'Raw Material Not Found']);
         }
+    }
+
+    /**
+     * Manual stock IN / OUT / SET adjustment for a raw material.
+     */
+    public function adjustStock(Request $request)
+    {
+        return $this->handleAdjustStock($request, 'raw');
+    }
+
+    /**
+     * Recent stock movement history for a raw material.
+     */
+    public function stockHistory($id)
+    {
+        return $this->handleStockHistory('raw', (int) $id);
     }
 }

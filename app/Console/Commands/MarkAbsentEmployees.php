@@ -6,6 +6,7 @@ use App\Models\Hr\Attendance;
 use App\Models\Hr\Employee;
 use App\Models\Hr\Holiday;
 use App\Models\Hr\Leave;
+use App\Services\AttendanceMetricsService;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 
@@ -18,8 +19,8 @@ class MarkAbsentEmployees extends Command
     public function handle()
     {
         $dateStr = $this->argument('date') ?? date('Y-m-d');
-        $date = Carbon::parse($dateStr);
-        $dayName = strtolower($date->format('l')); // e.g., 'monday'
+        $date = Carbon::parse($dateStr)->startOfDay();
+        $metrics = app(AttendanceMetricsService::class);
 
         $this->info('Marking absent employees for: '.$date->toDateString());
 
@@ -28,15 +29,21 @@ class MarkAbsentEmployees extends Command
             $holiday = Holiday::getHoliday($date);
             $this->info("Skipping: {$date->toDateString()} is a holiday ({$holiday->name})");
 
-            return;
+            return 0;
         }
 
         // Get all active employees
-        $employees = Employee::where('status', 'active')->get();
+        $employees = Employee::with('shift')->where('status', 'active')->get();
         $absentCount = 0;
         $leaveCount = 0;
+        $skippedCount = 0;
 
         foreach ($employees as $employee) {
+            if ($employee->joining_date && Carbon::parse($employee->joining_date)->startOfDay()->gt($date)) {
+                $skippedCount++;
+                continue;
+            }
+
             // Check if attendance exists
             $exists = Attendance::where('employee_id', $employee->id)
                 ->where('date', $date->toDateString())
@@ -60,10 +67,13 @@ class MarkAbsentEmployees extends Command
                         'is_early_leave' => false,
                         'early_leave_minutes' => 0,
                         'total_hours' => 0,
+                        'notes' => 'Approved Leave: '.($leave->leave_type ?? 'Leave'),
                     ]);
 
                     $this->line("Marked Leave: {$employee->full_name} ({$leave->leave_type})");
                     $leaveCount++;
+                } elseif ($metrics->isWeeklyOff($employee, $date)) {
+                    $skippedCount++;
                 } else {
                     // Create Absent Record
                     Attendance::create([
@@ -85,6 +95,8 @@ class MarkAbsentEmployees extends Command
             }
         }
 
-        $this->info("Completed. Marked {$absentCount} employees as absent and {$leaveCount} on leave.");
+        $this->info("Completed. Marked {$absentCount} employees as absent, {$leaveCount} on leave, and skipped {$skippedCount} (weekly off / pre-joining).");
+
+        return 0;
     }
 }

@@ -15,6 +15,7 @@ class PackagingMaterial extends Model
         'code',
         'packaging_type',
         'variant',
+        'current_stock',
         'unit_id',
         'department_id',
         'capacity',

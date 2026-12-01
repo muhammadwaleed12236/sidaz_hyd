@@ -111,10 +111,14 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/raw-materials', [RawMaterialController::class, 'index'])->middleware('permission:raw_materials.view')->name('raw_materials.index');
     Route::post('/raw-materials/store', [RawMaterialController::class, 'store'])->middleware('permission:raw_materials.create|raw_materials.edit')->name('raw_materials.store');
+    Route::post('/raw-materials/adjust-stock', [RawMaterialController::class, 'adjustStock'])->middleware('permission:raw_materials.create|raw_materials.edit')->name('raw_materials.adjust_stock');
+    Route::get('/raw-materials/{id}/stock-history', [RawMaterialController::class, 'stockHistory'])->middleware('permission:raw_materials.view')->name('raw_materials.stock_history');
     Route::get('/raw-materials/delete/{id}', [RawMaterialController::class, 'delete'])->middleware('permission:raw_materials.delete')->name('raw_materials.delete');
 
     Route::get('/packaging-materials', [PackagingMaterialController::class, 'index'])->middleware('permission:packaging_materials.view')->name('packaging_materials.index');
     Route::post('/packaging-materials/store', [PackagingMaterialController::class, 'store'])->middleware('permission:packaging_materials.create|packaging_materials.edit')->name('packaging_materials.store');
+    Route::post('/packaging-materials/adjust-stock', [PackagingMaterialController::class, 'adjustStock'])->middleware('permission:packaging_materials.create|packaging_materials.edit')->name('packaging_materials.adjust_stock');
+    Route::get('/packaging-materials/{id}/stock-history', [PackagingMaterialController::class, 'stockHistory'])->middleware('permission:packaging_materials.view')->name('packaging_materials.stock_history');
     Route::get('/packaging-materials/delete/{id}', [PackagingMaterialController::class, 'delete'])->middleware('permission:packaging_materials.delete')->name('packaging_materials.delete');
 
     route::get('/subcategory', [SubcategoryController::class, 'index'])->middleware('permission:subcategories.view')->name('subcategory.home');
@@ -239,6 +243,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/production', [App\Http\Controllers\ProductionController::class, 'index'])->name('production.index');
     Route::get('/production/create', [App\Http\Controllers\ProductionController::class, 'create'])->name('production.create');
     Route::post('/production/store', [App\Http\Controllers\ProductionController::class, 'store'])->name('production.store');
+    Route::post('/production/{id}/adjust-materials', [App\Http\Controllers\ProductionController::class, 'adjustBatchMaterials'])->name('production.adjust-materials');
     Route::post('/production/{id}/dispatch', [App\Http\Controllers\ProductionController::class, 'dispatch'])->name('production.dispatch');
     Route::post('/production/{id}/generate-invoice', [App\Http\Controllers\ProductionController::class, 'generateInvoiceFromBatch'])->name('production.generate-invoice');
 

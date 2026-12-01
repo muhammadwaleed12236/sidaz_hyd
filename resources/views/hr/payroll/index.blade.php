@@ -2162,7 +2162,7 @@
 
                         contentHtml = `
                             <div class="text-muted small mb-2 text-start">
-                                <strong>Late Policy:</strong> ${latePolicyType === '3_lates_1_day' ? 'Every 3 Late Check-ins = 1 Day Salary Cut (Rs. ' + formatCurrency(perDayRate) + ')' : 'Fixed Per Instance'} (${period}):
+                                <strong>Late Policy:</strong> ${latePolicyType === '3_lates_1_day' ? 'Every 3 Late Check-ins = 1 Day Salary Cut (Rs. ' + formatCurrency(perDayRate) + ')' : (latePolicyType === 'none' ? 'No Late Penalty' : 'Fixed Per Instance')} (${period}):
                             </div>
                             <div class="table-responsive" style="max-height: 320px; overflow-y: auto;">
                                 <table class="table table-sm table-bordered align-middle mb-0 text-center" style="font-size: 0.85rem;">
@@ -2198,7 +2198,7 @@
                             rows += `
                                 <tr>
                                     <td class="text-start"><strong>${r.date}</strong> <span class="text-muted small">(${r.day})</span></td>
-                                    <td><span class="badge ${r.status === 'Absent' ? 'bg-danger' : 'bg-info'}">${r.status}</span></td>
+                                    <td><span class="badge ${String(r.status || '').toLowerCase().includes('absent') ? 'bg-danger' : 'bg-info'}">${r.status}</span></td>
                                     <td class="fw-bold text-danger">-Rs. ${formatCurrency(r.deduction)}</td>
                                 </tr>
                             `;

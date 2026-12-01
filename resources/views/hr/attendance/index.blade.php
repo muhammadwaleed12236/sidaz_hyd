@@ -359,7 +359,7 @@
                         class="d-flex flex-wrap gap-2 align-items-end">
                         <div style="flex: 1; min-width: 150px;">
                             <label class="form-label text-muted small fw-bold mb-1" style="font-size: 0.7rem;">DATE</label>
-                            <input type="date" name="date" class="form-control form-control-sm" value="{{ $selectedDate }}">
+                            <input type="date" name="date" class="form-control form-control-sm" value="{{ $selectedDate }}" onchange="this.form.submit()">
                         </div>
                         <div style="flex: 1; min-width: 160px;">
                             <label class="form-label text-muted small fw-bold mb-1" style="font-size: 0.7rem;">DEPARTMENT</label>
@@ -429,10 +429,16 @@
                                     @php
                                         $att = $emp->attendances->first();
                                         $appLeave = $emp->leaves->first();
-                                        $st = $att->status ?? 'absent';
+                                        $isWeeklyOff = !$att && ($emp->is_weekly_off_today ?? false);
+                                        $st = $att ? strtolower($att->status) : 'absent';
                                         if ($appLeave && !$att) $st = 'leave';
                                         if ($att && $att->status == 'present' && $att->is_late) $st = 'late';
                                         if (!$att && $isHoliday) $st = 'holiday';
+                                        elseif (!$att && $isWeeklyOff && !$appLeave) $st = 'off_day';
+
+                                        $disableTimeInputs = in_array($st, ['absent', 'leave', 'holiday', 'off_day']);
+                                        $isMissingCheckIn = $att && $att->check_out_time && !$att->check_in_time;
+                                        $isMissingCheckOut = $att && $att->check_in_time && !$att->check_out_time;
 
                                         $stClass = match ($st) {
                                             'present' => 'status-present',
@@ -479,32 +485,51 @@
                                             <select name="attendance[{{ $emp->id }}][status]"
                                                 class="form-select form-select-sm status-select {{ $stClass }}"
                                                 onchange="showSaveBar(this)">
-                                                <option value="present" {{ ($att && $att->status == 'present' && !$att->is_late) || (!$att && $st == 'present') ? 'selected' : '' }}>Present</option>
-                                                <option value="absent" {{ ($att && $att->status == 'absent') || (!$att && $st == 'absent') ? 'selected' : '' }}>Absent</option>
-                                                <option value="late" {{ ($att && ($att->status == 'late' || ($att->status == 'present' && $att->is_late))) || (!$att && $st == 'late') ? 'selected' : '' }}>Late</option>
-                                                <option value="leave" {{ ($att && $att->status == 'leave') || (!$att && $st == 'leave') ? 'selected' : '' }}>Leave</option>
+                                                @if(in_array($st, ['holiday', 'off_day']))
+                                                    <option value="" selected disabled>{{ $st === 'holiday' ? 'Holiday' : 'Weekly Off' }}</option>
+                                                @endif
+                                                <option value="present" {{ $st == 'present' ? 'selected' : '' }}>Present</option>
+                                                <option value="absent" {{ $st == 'absent' ? 'selected' : '' }}>Absent</option>
+                                                <option value="late" {{ $st == 'late' ? 'selected' : '' }}>Late</option>
+                                                <option value="leave" {{ $st == 'leave' ? 'selected' : '' }}>Leave</option>
                                             </select>
                                         </td>
                                         <td>
                                             <input type="time" name="attendance[{{ $emp->id }}][clock_in]"
                                                 class="form-control form-control-sm time-field" onchange="showSaveBar(this)"
-                                                {{ $st == 'absent' || $st == 'leave' ? 'disabled style=opacity:0.5;background-color:#f1f5f9' : '' }}
+                                                {{ $disableTimeInputs ? 'disabled' : '' }}
+                                                style="{{ $disableTimeInputs ? 'opacity:0.5;background-color:#f1f5f9;' : '' }}"
                                                 value="{{ $att && $att->check_in_time ? \Carbon\Carbon::parse($att->check_in_time)->format('H:i') : '' }}">
                                         </td>
                                         <td>
                                             <input type="time" name="attendance[{{ $emp->id }}][clock_out]"
                                                 class="form-control form-control-sm time-field" onchange="showSaveBar(this)"
-                                                {{ $st == 'absent' || $st == 'leave' ? 'disabled style=opacity:0.5;background-color:#f1f5f9' : '' }}
+                                                {{ $disableTimeInputs ? 'disabled' : '' }}
+                                                style="{{ $disableTimeInputs ? 'opacity:0.5;background-color:#f1f5f9;' : '' }}"
                                                 value="{{ $att && $att->check_out_time ? \Carbon\Carbon::parse($att->check_out_time)->format('H:i') : '' }}">
                                         </td>
                                         <td class="fw-semibold">
                                             @php
-                                                $shiftEndStr = $emp->custom_end_time ?: ($emp->shift && $emp->shift->end_time ? \Carbon\Carbon::parse($emp->shift->end_time)->format('H:i:s') : '18:00:00');
+                                                $sStartHis = \Carbon\Carbon::parse($emp->getStartTime())->format('H:i:s');
+                                                $sEndHis = \Carbon\Carbon::parse($emp->getEndTime())->format('H:i:s');
+                                                $sStartDt = \Carbon\Carbon::parse($selectedDate . ' ' . $sStartHis);
+                                                $sEndDt = \Carbon\Carbon::parse($selectedDate . ' ' . $sEndHis);
+                                                if ($sEndDt->lte($sStartDt)) {
+                                                    $sEndDt->addDay();
+                                                }
                                                 $listOtMins = 0;
-                                                if ($att && $att->check_out_time && $shiftEndStr) {
+                                                if ($att && $att->check_out_time && $sEndHis) {
                                                     $cOutHis = \Carbon\Carbon::parse($att->check_out_time)->format('H:i:s');
                                                     $cOutDt = \Carbon\Carbon::parse($selectedDate . ' ' . $cOutHis);
-                                                    $sEndDt = \Carbon\Carbon::parse($selectedDate . ' ' . $shiftEndStr);
+                                                    if ($att->check_in_time) {
+                                                        $cInHis = \Carbon\Carbon::parse($att->check_in_time)->format('H:i:s');
+                                                        $cInDt = \Carbon\Carbon::parse($selectedDate . ' ' . $cInHis);
+                                                        if ($cOutDt->lte($cInDt)) {
+                                                            $cOutDt->addDay();
+                                                        }
+                                                    } elseif ($sEndDt->gt(\Carbon\Carbon::parse($selectedDate . ' 23:59:59')) && $cOutDt->lte($sStartDt)) {
+                                                        $cOutDt->addDay();
+                                                    }
                                                     if ($cOutDt->gt($sEndDt)) {
                                                         $listOtMins = $cOutDt->diffInMinutes($sEndDt);
                                                     }
@@ -518,16 +543,34 @@
                                             @endif
                                         </td>
                                         <td>
+                                            @if($isMissingCheckIn)
+                                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle"><i class="fa fa-exclamation-triangle me-1"></i>Missing Check-In</span>
+                                            @elseif($isMissingCheckOut)
+                                                <span class="badge bg-secondary-subtle text-dark border"><i class="fa fa-hourglass-half me-1"></i>Missing Check-Out</span>
+                                            @endif
                                             @if($att && $att->is_late)
-                                                <span class="badge bg-warning text-dark"><i class="fa fa-exclamation-circle me-1"></i>Late {{ format_minutes($att->late_minutes) }}</span>
+                                                <span class="badge bg-warning text-dark mt-1"><i class="fa fa-exclamation-circle me-1"></i>Late {{ format_minutes($att->late_minutes) }}</span>
                                             @elseif($att && $att->is_early_leave)
-                                                <span class="badge bg-info"><i class="fa fa-clock me-1"></i>Early Leave {{ format_minutes($att->early_leave_minutes) }}</span>
-                                            @else
+                                                <span class="badge bg-info mt-1"><i class="fa fa-clock me-1"></i>Early Leave {{ format_minutes($att->early_leave_minutes) }}</span>
+                                            @elseif(!$isMissingCheckIn && !$isMissingCheckOut)
                                                 <span class="text-muted">-</span>
                                             @endif
                                         </td>
                                         <td class="small text-muted">
-                                            {{ $att->check_in_location ?? ($appLeave ? 'Leave: ' . $appLeave->reason : '-') }}
+                                            @if($att)
+                                                {{ $att->check_in_location ?? ($att->check_out_location ?? '-') }}
+                                                @if($att->check_out_location && $att->check_in_location && $att->check_out_location !== $att->check_in_location)
+                                                    <div class="text-muted" style="font-size:0.75rem;">Out: {{ $att->check_out_location }}</div>
+                                                @endif
+                                            @elseif($appLeave)
+                                                Leave: {{ $appLeave->reason }}
+                                            @elseif($st === 'holiday')
+                                                <span class="badge bg-primary-subtle text-primary">Public Holiday</span>
+                                            @elseif($st === 'off_day')
+                                                <span class="badge bg-secondary-subtle text-dark">Weekly Off</span>
+                                            @else
+                                                -
+                                            @endif
                                         </td>
                                     </tr>
                                 @empty
@@ -546,7 +589,7 @@
                     <!-- Floating Save Bar -->
                     @can('hr.attendance.create')
                         <div class="save-bar" id="saveBar">
-                            <span class="fw-bold text-dark">Unsaved changes detected</span>
+                            <span class="fw-bold text-dark">Unsaved changes for <span class="badge bg-primary ms-1">{{ \Carbon\Carbon::parse($selectedDate)->format('d M Y') }}</span></span>
                             <button type="submit" class="btn btn-save shadow-sm">
                                 <i class="fa fa-check me-2"></i> Save Now
                             </button>
@@ -601,10 +644,10 @@
 
                     if (statusSelect) {
                         statusSelect.classList.remove('status-present', 'status-absent', 'status-late', 'status-leave');
-                        statusSelect.classList.add('status-' + status);
+                        if (status) statusSelect.classList.add('status-' + status);
                     }
 
-                    if (status === 'absent' || status === 'leave') {
+                    if (!status || status === 'absent' || status === 'leave') {
                         timeFields.forEach(f => {
                             f.value = '';
                             f.disabled = true;
@@ -659,7 +702,7 @@
             $('.attendance-card, tr').each(function() {
                 let card = $(this);
                 let statusSelect = card.find('.status-select');
-                if (statusSelect.length && (statusSelect.val() === 'absent' || statusSelect.val() === 'leave')) {
+                if (statusSelect.length && (!statusSelect.val() || statusSelect.val() === 'absent' || statusSelect.val() === 'leave')) {
                     card.find('.time-field').prop('disabled', true).css({
                         'opacity': '0.5',
                         'backgroundColor': '#f1f5f9'
@@ -776,7 +819,7 @@
             $('#markAbsentBtn').click(function() {
                 Swal.fire({
                     title: 'Mark Absent?',
-                    text: "Mark all employees without attendance as 'Absent'.",
+                    text: "Mark all employees without attendance on {{ $selectedDate }} as 'Absent' (holidays & weekly offs skipped).",
                     icon: 'warning',
                     showCancelButton: true,
                     confirmButtonText: 'Yes, Mark Absent'
@@ -786,7 +829,8 @@
                         btn.prop('disabled', true).html(
                             '<i class="fa fa-spinner fa-spin me-1"></i> Processing...');
                         $.post("{{ route('hr.attendance.mark-absent') }}", {
-                                _token: "{{ csrf_token() }}"
+                                _token: "{{ csrf_token() }}",
+                                date: "{{ $selectedDate }}"
                             })
                             .done(function(res) {
                                 Swal.fire('Success', res.message, 'success').then(() => location

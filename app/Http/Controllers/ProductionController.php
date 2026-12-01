@@ -16,6 +16,7 @@ use App\Models\StockMovement;
 use App\Models\SystemNotification;
 use App\Models\Unit;
 use App\Models\WarehouseStock;
+use App\Services\MaterialStockService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -89,6 +90,12 @@ class ProductionController extends Controller
             'customer_id' => 'nullable|exists:customers,id',
             'walkin_name' => 'nullable|string|max:255',
             'unit_price' => 'nullable|numeric|min:0',
+            'rm_adjustments' => 'nullable|array',
+            'rm_adjustments.*.rejection_qty' => 'nullable|numeric|min:0',
+            'rm_adjustments.*.issued_qty' => 'nullable|numeric|min:0',
+            'pm_adjustments' => 'nullable|array',
+            'pm_adjustments.*.rejection_qty' => 'nullable|numeric|min:0',
+            'pm_adjustments.*.issued_qty' => 'nullable|numeric|min:0',
         ]);
 
         try {
@@ -179,10 +186,11 @@ class ProductionController extends Controller
                 }
             }
 
-            // 2. Verify raw materials stock availability
+            // 2. Verify raw materials stock availability (Formula + Extra Rejection)
+            $rmAdjustments = $request->input('rm_adjustments', []);
             $rmConsumption = [];
             foreach ($formulation->rawMaterials as $frm) {
-                $rm = $frm->rawMaterial;
+                $rm = $frm->rawMaterial ? RawMaterial::with('unit')->lockForUpdate()->find($frm->raw_material_id) : null;
                 if (!$rm) continue;
 
                 // Convert formulation quantity from recipe unit ($frm->unit_id) to raw material stock/purchase unit ($rm->unit_id)
@@ -193,41 +201,56 @@ class ProductionController extends Controller
                 );
 
                 $qtyPerPiece = ($recipeQtyInStockUnit / $batchSize) * (1 + (($frm->waste_percent ?? 0) / 100));
-                $requiredRMQty = round($qtyPerPiece * $qtyToProduce, 4);
+                $formulaRMQty = round($qtyPerPiece * $qtyToProduce, 4);
+                $rejectionRMQty = round(max(0, (float) ($rmAdjustments[$rm->id]['rejection_qty'] ?? 0)), 4);
+                $issuedRawInput = $rmAdjustments[$rm->id]['issued_qty'] ?? null;
+                $issuedRMQty = ($issuedRawInput !== null && $issuedRawInput !== '') ? round(max(0, (float) $issuedRawInput), 4) : null;
+                $totalRequiredRMQty = round($formulaRMQty + $rejectionRMQty, 4);
 
                 $currentRMStock = (float) ($rm->current_stock ?? 0);
-                if ($currentRMStock < $requiredRMQty) {
-                    $shortage = $requiredRMQty - $currentRMStock;
+                if ($currentRMStock < $totalRequiredRMQty) {
+                    $shortage = round($totalRequiredRMQty - $currentRMStock, 4);
                     $unitName = $rm->unit ? $rm->unit->name : 'units';
-                    throw new \Exception("Insufficient Raw Material '{$rm->name}'. Required: {$requiredRMQty} {$unitName}, Available: {$currentRMStock} {$unitName}. (Shortage: {$shortage} {$unitName})");
+                    throw new \Exception("Insufficient Raw Material '{$rm->name}'. Required: {$totalRequiredRMQty} {$unitName} (Formula: {$formulaRMQty} + Rejection: {$rejectionRMQty}), Available: {$currentRMStock} {$unitName}. (Shortage: {$shortage} {$unitName})");
                 }
 
                 $rmConsumption[] = [
                     'rm' => $rm,
-                    'required_qty' => $requiredRMQty,
+                    'formula_qty' => $formulaRMQty,
+                    'rejection_qty' => $rejectionRMQty,
+                    'issued_qty' => $issuedRMQty,
+                    'required_qty' => $totalRequiredRMQty,
                     'unit' => $rm->unit ? $rm->unit->name : 'Unit',
                 ];
             }
 
-            // 2.5 Verify packaging materials stock availability
+            // 2.5 Verify packaging materials stock availability (Formula + Extra Rejection)
+            $pmAdjustments = $request->input('pm_adjustments', []);
             $pmConsumption = [];
             foreach ($formulation->packagingMaterials as $fpm) {
-                $pm = $fpm->packagingMaterial;
+                $pm = $fpm->packagingMaterial ? PackagingMaterial::with('unit')->lockForUpdate()->find($fpm->packaging_material_id) : null;
                 if (!$pm) continue;
 
                 $qtyPerPiece = ($fpm->quantity / $batchSize) * (1 + (($fpm->waste_percent ?? 0) / 100));
-                $requiredPMQty = round($qtyPerPiece * $qtyToProduce, 4);
+                $formulaPMQty = round($qtyPerPiece * $qtyToProduce, 4);
+                $rejectionPMQty = round(max(0, (float) ($pmAdjustments[$pm->id]['rejection_qty'] ?? 0)), 4);
+                $issuedPackInput = $pmAdjustments[$pm->id]['issued_qty'] ?? null;
+                $issuedPMQty = ($issuedPackInput !== null && $issuedPackInput !== '') ? round(max(0, (float) $issuedPackInput), 4) : null;
+                $totalRequiredPMQty = round($formulaPMQty + $rejectionPMQty, 4);
 
                 $currentPMStock = (float) ($pm->current_stock ?? 0);
-                if ($currentPMStock < $requiredPMQty) {
-                    $shortage = $requiredPMQty - $currentPMStock;
+                if ($currentPMStock < $totalRequiredPMQty) {
+                    $shortage = round($totalRequiredPMQty - $currentPMStock, 4);
                     $unitName = $pm->unit ? $pm->unit->name : 'units';
-                    throw new \Exception("Insufficient Packaging Material '{$pm->name}'. Required: {$requiredPMQty} {$unitName}, Available: {$currentPMStock} {$unitName}. (Shortage: {$shortage} {$unitName})");
+                    throw new \Exception("Insufficient Packaging Material '{$pm->name}'. Required: {$totalRequiredPMQty} {$unitName} (Formula: {$formulaPMQty} + Rejection: {$rejectionPMQty}), Available: {$currentPMStock} {$unitName}. (Shortage: {$shortage} {$unitName})");
                 }
 
                 $pmConsumption[] = [
                     'pm' => $pm,
-                    'required_qty' => $requiredPMQty,
+                    'formula_qty' => $formulaPMQty,
+                    'rejection_qty' => $rejectionPMQty,
+                    'issued_qty' => $issuedPMQty,
+                    'required_qty' => $totalRequiredPMQty,
                     'unit' => $pm->unit ? $pm->unit->name : 'Unit',
                 ];
             }
@@ -257,48 +280,38 @@ class ProductionController extends Controller
             // 4. Consume Raw Materials (Deduct Stock & Create Movements)
             foreach ($rmConsumption as $cons) {
                 $rm = $cons['rm'];
-                $consumedQty = $cons['required_qty'];
+                $totalConsumed = $cons['required_qty'];
 
                 ProductionBatchItem::create([
                     'production_batch_id' => $batch->id,
                     'raw_material_id' => $rm->id,
-                    'consumed_qty' => $consumedQty,
+                    'consumed_qty' => $totalConsumed,
                     'unit' => $cons['unit'],
                 ]);
 
-                // Deduct current_stock directly from raw_materials table
-                RawMaterial::where('id', $rm->id)->decrement('current_stock', $consumedQty);
-
-                // Add material movement log
-                MaterialStockMovement::create([
-                    'item_type' => RawMaterial::class,
-                    'item_id' => $rm->id,
-                    'type' => 'out',
-                    'qty' => $consumedQty,
-                    'ref_type' => 'PRODUCTION',
-                    'ref_id' => $batch->id,
-                    'note' => "Consumed for Batch #{$batch->batch_no} ({$product->item_name})"
-                ]);
+                $this->deductMaterialForBatch(
+                    RawMaterial::class,
+                    $rm->id,
+                    $cons['formula_qty'],
+                    $cons['rejection_qty'],
+                    $cons['issued_qty'],
+                    $batch,
+                    $product->item_name
+                );
             }
 
             // 4.5 Consume Packaging Materials
             foreach ($pmConsumption as $cons) {
                 $pm = $cons['pm'];
-                $consumedQty = $cons['required_qty'];
-
-                // Deduct current_stock directly from packaging_materials table
-                \App\Models\PackagingMaterial::where('id', $pm->id)->decrement('current_stock', $consumedQty);
-
-                // Add material movement log
-                MaterialStockMovement::create([
-                    'item_type' => \App\Models\PackagingMaterial::class,
-                    'item_id' => $pm->id,
-                    'type' => 'out',
-                    'qty' => $consumedQty,
-                    'ref_type' => 'PRODUCTION',
-                    'ref_id' => $batch->id,
-                    'note' => "Consumed for Batch #{$batch->batch_no} ({$product->item_name})"
-                ]);
+                $this->deductMaterialForBatch(
+                    PackagingMaterial::class,
+                    $pm->id,
+                    $cons['formula_qty'],
+                    $cons['rejection_qty'],
+                    $cons['issued_qty'],
+                    $batch,
+                    $product->item_name
+                );
             }
 
             // 5. Add Finished Product to Warehouse Stock
@@ -683,6 +696,184 @@ class ProductionController extends Controller
         } catch (\Exception $e) {
             DB::rollBack();
             return redirect()->back()->withInput()->with('error', 'Failed to generate invoice: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Post-production adjustment: record extra rejection/wastage or unused material returned to store for an existing batch.
+     */
+    public function adjustBatchMaterials(Request $request, $id)
+    {
+        $request->validate([
+            'adjustments' => 'required|array|min:1',
+            'adjustments.*.item_type' => 'required|in:raw,packaging',
+            'adjustments.*.item_id' => 'required|integer|min:1',
+            'adjustments.*.extra_rejection' => 'nullable|numeric|min:0',
+            'adjustments.*.return_qty' => 'nullable|numeric|min:0',
+            'reason' => 'nullable|string|max:300',
+        ]);
+
+        try {
+            $batch = ProductionBatch::with('product')->findOrFail($id);
+            $reasonNote = trim((string) ($request->input('reason') ?: 'Post-production floor adjustment'));
+            $materialStockService = app(MaterialStockService::class);
+            $appliedCount = 0;
+
+            DB::transaction(function () use ($request, $batch, $reasonNote, $materialStockService, &$appliedCount) {
+                $lockedBatch = ProductionBatch::with('product')->lockForUpdate()->findOrFail($batch->id);
+
+                foreach ($request->input('adjustments', []) as $row) {
+                    $itemKind = $row['item_type'];
+                    $itemId = (int) $row['item_id'];
+                    $modelClass = MaterialStockService::resolveModelClass($itemKind);
+
+                    $extraRejection = round(max(0, (float) ($row['extra_rejection'] ?? 0)), 4);
+                    $returnQty = round(max(0, (float) ($row['return_qty'] ?? 0)), 4);
+
+                    if ($extraRejection <= 0 && $returnQty <= 0) {
+                        continue;
+                    }
+
+                    // Calculate net consumed so far for this material on this batch
+                    $batchMovements = MaterialStockMovement::where('ref_id', $lockedBatch->id)
+                        ->where('item_type', $modelClass)
+                        ->where('item_id', $itemId)
+                        ->whereIn('ref_type', [
+                            MaterialStockService::REF_PRODUCTION,
+                            MaterialStockService::REF_PRODUCTION_REJECTION,
+                            MaterialStockService::REF_RETURN_TO_STORE,
+                        ])
+                        ->get();
+
+                    $netBatchConsumed = 0.0;
+                    foreach ($batchMovements as $m) {
+                        $netBatchConsumed += ($m->type === 'out' ? (float) $m->qty : -(float) $m->qty);
+                    }
+                    $netBatchConsumed = max(0.0, round($netBatchConsumed, 4));
+
+                    // Fallback to ProductionBatchItem if legacy batch has no movement logs
+                    if ($batchMovements->isEmpty() && $modelClass === RawMaterial::class) {
+                        $netBatchConsumed = (float) ProductionBatchItem::where('production_batch_id', $lockedBatch->id)
+                            ->where('raw_material_id', $itemId)
+                            ->sum('consumed_qty');
+                    }
+
+                    if ($returnQty > $netBatchConsumed + $extraRejection) {
+                        $mat = $modelClass::find($itemId);
+                        $matName = $mat ? $mat->name : "#{$itemId}";
+                        throw new \RuntimeException(
+                            "Return quantity ({$returnQty}) for '{$matName}' exceeds net consumed quantity ({$netBatchConsumed}) in Batch #{$lockedBatch->batch_no}."
+                        );
+                    }
+
+                    if ($extraRejection > 0) {
+                        $materialStockService->adjustStock(
+                            $modelClass,
+                            $itemId,
+                            'out',
+                            $extraRejection,
+                            "Rejection / Wastage on Batch #{$lockedBatch->batch_no}",
+                            $reasonNote,
+                            MaterialStockService::REF_PRODUCTION_REJECTION,
+                            $lockedBatch->id
+                        );
+                        $appliedCount++;
+                    }
+
+                    if ($returnQty > 0) {
+                        $materialStockService->adjustStock(
+                            $modelClass,
+                            $itemId,
+                            'in',
+                            $returnQty,
+                            "Returned to Store from Batch #{$lockedBatch->batch_no}",
+                            $reasonNote,
+                            MaterialStockService::REF_RETURN_TO_STORE,
+                            $lockedBatch->id
+                        );
+                        $appliedCount++;
+                    }
+
+                    if ($modelClass === RawMaterial::class) {
+                        $batchItem = ProductionBatchItem::where('production_batch_id', $lockedBatch->id)
+                            ->where('raw_material_id', $itemId)
+                            ->first();
+                        if ($batchItem) {
+                            $updatedQty = max(0.0, round((float) $batchItem->consumed_qty + $extraRejection - $returnQty, 4));
+                            $batchItem->update(['consumed_qty' => $updatedQty]);
+                        }
+                    }
+                }
+
+                if ($appliedCount === 0) {
+                    throw new \RuntimeException('Please enter at least one Extra Rejection or Return to Store quantity greater than 0.');
+                }
+            });
+
+            $msg = "Batch #{$batch->batch_no} material stock adjusted successfully ({$appliedCount} update(s) recorded).";
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => true, 'success' => $msg, 'reload' => true]);
+            }
+            return redirect()->route('production.index')->with('success', $msg);
+        } catch (\Throwable $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+            }
+            return redirect()->back()->with('error', $e->getMessage());
+        }
+    }
+
+    /**
+     * Deduct formula consumption and optional extra rejection for a production batch.
+     */
+    private function deductMaterialForBatch(
+        string $modelClass,
+        int $itemId,
+        float $formulaQty,
+        float $rejectionQty,
+        ?float $issuedQty,
+        ProductionBatch $batch,
+        string $productName
+    ): void {
+        $totalDeduct = round($formulaQty + $rejectionQty, 4);
+        if ($totalDeduct <= 0) {
+            return;
+        }
+
+        $modelClass::where('id', $itemId)->decrement('current_stock', $totalDeduct);
+
+        $extraParts = [];
+        if ($issuedQty !== null) {
+            $returnedUnused = max(0.0, round($issuedQty - $totalDeduct, 4));
+            $extraParts[] = "Issued: {$issuedQty}";
+            if ($returnedUnused > 0) {
+                $extraParts[] = "Returned unused: {$returnedUnused}";
+            }
+        }
+        $extraSuffix = !empty($extraParts) ? ' [' . implode(', ', $extraParts) . ']' : '';
+
+        if ($formulaQty > 0) {
+            MaterialStockMovement::create([
+                'item_type' => $modelClass,
+                'item_id' => $itemId,
+                'type' => 'out',
+                'qty' => $formulaQty,
+                'ref_type' => MaterialStockService::REF_PRODUCTION,
+                'ref_id' => $batch->id,
+                'note' => "Consumed for Batch #{$batch->batch_no} ({$productName}){$extraSuffix}",
+            ]);
+        }
+
+        if ($rejectionQty > 0) {
+            MaterialStockMovement::create([
+                'item_type' => $modelClass,
+                'item_id' => $itemId,
+                'type' => 'out',
+                'qty' => $rejectionQty,
+                'ref_type' => MaterialStockService::REF_PRODUCTION_REJECTION,
+                'ref_id' => $batch->id,
+                'note' => "Extra rejection/wastage for Batch #{$batch->batch_no} ({$productName})",
+            ]);
         }
     }
 }

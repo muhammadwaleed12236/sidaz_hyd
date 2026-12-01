@@ -53,9 +53,8 @@ class ProductionBatch extends Model
         $qty = (float) $this->quantity;
         if ($qty <= 0) $qty = 1;
 
-        $movements = MaterialStockMovement::where('ref_type', 'PRODUCTION')
-            ->where('ref_id', $this->id)
-            ->where('type', 'out')
+        $movements = MaterialStockMovement::where('ref_id', $this->id)
+            ->whereIn('ref_type', ['PRODUCTION', 'PRODUCTION_REJECTION', 'RETURN_TO_STORE'])
             ->get();
 
         $rawMaterials = [];
@@ -64,10 +63,36 @@ class ProductionBatch extends Model
         $totalPackagingCost = 0;
 
         if ($movements->isNotEmpty()) {
+            $grouped = [];
             foreach ($movements as $m) {
-                $itemClass = $m->item_type;
-                $item = class_exists($itemClass) ? $itemClass::with('unit')->find($m->item_id) : null;
-                $itemName = $item ? $item->name : 'Item #' . $m->item_id;
+                $key = $m->item_type . ':' . $m->item_id;
+                if (!isset($grouped[$key])) {
+                    $grouped[$key] = [
+                        'item_type' => $m->item_type,
+                        'item_id' => $m->item_id,
+                        'formula_qty' => 0.0,
+                        'rejection_qty' => 0.0,
+                        'returned_qty' => 0.0,
+                    ];
+                }
+                $mQty = (float) $m->qty;
+                if ($m->ref_type === 'PRODUCTION' && $m->type === 'out') {
+                    $grouped[$key]['formula_qty'] += $mQty;
+                } elseif ($m->ref_type === 'PRODUCTION_REJECTION' && $m->type === 'out') {
+                    $grouped[$key]['rejection_qty'] += $mQty;
+                } elseif ($m->ref_type === 'RETURN_TO_STORE' && $m->type === 'in') {
+                    $grouped[$key]['returned_qty'] += $mQty;
+                } elseif ($m->type === 'out') {
+                    $grouped[$key]['formula_qty'] += $mQty;
+                } elseif ($m->type === 'in') {
+                    $grouped[$key]['returned_qty'] += $mQty;
+                }
+            }
+
+            foreach ($grouped as $g) {
+                $itemClass = $g['item_type'];
+                $item = class_exists($itemClass) ? $itemClass::with('unit')->find($g['item_id']) : null;
+                $itemName = $item ? $item->name : 'Item #' . $g['item_id'];
                 $unitName = ($item && $item->unit) ? ($item->unit->name ?? $item->unit) : '-';
 
                 $latestPurchasePrice = MaterialPurchaseItem::where(function($q) use ($itemClass) {
@@ -75,20 +100,24 @@ class ProductionBatch extends Model
                       ->orWhere('item_type', '\\' . ltrim($itemClass, '\\'))
                       ->orWhere('item_type', class_basename($itemClass));
                 })
-                ->where('item_id', $m->item_id)
+                ->where('item_id', $g['item_id'])
                 ->latest('id')
                 ->value('unit_price');
 
                 $rate = $latestPurchasePrice !== null ? (float)$latestPurchasePrice : (float)($item->price ?? 0);
-                $consumedQty = (float) $m->qty;
+                $consumedQty = max(0.0, round($g['formula_qty'] + $g['rejection_qty'] - $g['returned_qty'], 4));
                 $itemTotalCost = round($consumedQty * $rate, 2);
                 $qtyPerPiece = $qty > 0 ? ($consumedQty / $qty) : 0;
                 $costPerPiece = $qty > 0 ? round($itemTotalCost / $qty, 4) : 0;
 
                 $record = [
-                    'id' => $m->item_id,
+                    'id' => $g['item_id'],
                     'name' => $itemName,
                     'unit' => $unitName,
+                    'current_stock' => $item ? (float) ($item->current_stock ?? 0) : 0.0,
+                    'formula_qty' => round($g['formula_qty'], 4),
+                    'rejection_qty' => round($g['rejection_qty'], 4),
+                    'returned_qty' => round($g['returned_qty'], 4),
                     'consumed_qty' => $consumedQty,
                     'qty_per_piece' => $qtyPerPiece,
                     'rate' => $rate,

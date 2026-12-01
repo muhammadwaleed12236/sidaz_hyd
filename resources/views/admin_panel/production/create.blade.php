@@ -350,17 +350,23 @@
                             <table class="table mini-audit-table">
                                 <thead>
                                     <tr>
-                                        <th>Raw Material Ingredient</th>
-                                        <th class="text-end">Standard Recipe Qty</th>
-                                        <th class="text-end">Batch Required Qty</th>
+                                        <th>Material Ingredient</th>
+                                        <th class="text-end">Standard Recipe</th>
                                         <th class="text-end">Current Stock</th>
-                                        <th class="text-end">Shortage / Delta Status</th>
+                                        <th class="text-end">Formula Req</th>
+                                        <th class="text-end" style="width:125px; background:#eff6ff; color:#1d4ed8;">Issued / Pulled</th>
+                                        <th class="text-end" style="width:125px; background:#fef2f2; color:#b91c1c;">Extra Rejection</th>
+                                        <th class="text-end" style="background:#ecfdf5; color:#047857;">Return to Store</th>
+                                        <th class="text-end">Net Out / Status</th>
                                     </tr>
                                 </thead>
                                 <tbody id="auditTableBody">
                                     <!-- Dynamic rows injected via JS -->
                                 </tbody>
                             </table>
+                        </div>
+                        <div class="mt-2 pt-2 border-top d-flex justify-content-between flex-wrap gap-2" style="font-size:0.73rem; color:#475569;">
+                            <span><strong>Tip:</strong> Agar Store se zyada material nikaala ho (e.g. <strong>5,000</strong> bottles) aur <strong>4,000</strong> bani + <strong>30</strong> reject huin, to <strong>Issued = 5000</strong> aur <strong>Extra Rejection = 30</strong> likhen &mdash; <strong>Return to Store (970)</strong> aur <strong>Net Out (4,030)</strong> auto-calculate ho jayega.</span>
                         </div>
                     </div>
                 </div>
@@ -621,7 +627,7 @@
             $batchLabel.text('');
             $tbody.html(`
                 <tr>
-                    <td colspan="5" class="text-center text-warning py-3">
+                    <td colspan="8" class="text-center text-warning py-3">
                         <i class="fa fa-exclamation-circle me-1"></i> No active BOM formulation recipe found for this product.
                     </td>
                 </tr>
@@ -641,7 +647,7 @@
             $container.show();
             $tbody.html(`
                 <tr>
-                    <td colspan="5" class="text-center text-warning py-3">
+                    <td colspan="8" class="text-center text-warning py-3">
                         <i class="fa fa-exclamation-circle me-1"></i> Formulation recipe contains no raw or packaging material items.
                     </td>
                 </tr>
@@ -651,8 +657,6 @@
         }
 
         let html = '';
-        let totalShortageCount = 0;
-        let shortageDetails = [];
 
         // 1. Process Raw Materials
         rawMaterials.forEach(item => {
@@ -663,51 +667,23 @@
             const baseRecipeQty = parseFloat(item.quantity) || 0;
             const convertedRecipeQty = convertUnitQty(baseRecipeQty, item.unit_id, rm.unit_id);
             const qtyPerPiece = (convertedRecipeQty / batchSize) * (1 + (wastePct / 100));
-            const requiredQty = qtyPerPiece * qtyToProduce;
+            const requiredQty = Math.round((qtyPerPiece * qtyToProduce) * 10000) / 10000;
             const currentStock = parseFloat(rm.current_stock) || 0;
             const recipeUnitName = item.unit ? item.unit.name : (rm.unit ? rm.unit.name : 'Units');
             const unitName = rm.unit ? rm.unit.name : 'Units';
-            const shortage = Math.max(0, requiredQty - currentStock);
 
-            const formattedBaseRecipe = formatQty(baseRecipeQty);
-            const formattedPerPc = formatQty(qtyPerPiece);
-            const formattedRequired = formatQty(requiredQty);
-            const formattedStock = formatQty(currentStock);
-            const formattedShortage = formatQty(shortage);
-
-            if (shortage > 0) {
-                totalShortageCount++;
-                shortageDetails.push(`Insufficient Raw Material '${rm.name}'. Required: ${formattedRequired} ${unitName}, Available: ${formattedStock} ${unitName}. (Shortage: ${formattedShortage} ${unitName})`);
-            }
-
-            html += `
-                <tr style="${shortage > 0 ? 'background: #fff5f5;' : ''}">
-                    <td class="font-weight-bold text-dark">
-                        <span class="badge bg-primary-subtle text-primary border border-primary me-1" style="font-size: 0.68rem;">Raw Material</span>
-                        ${rm.name || 'Material'}
-                    </td>
-                    <td class="text-end font-weight-bold text-secondary">
-                        ${formattedBaseRecipe} <span class="text-muted small">${recipeUnitName}</span>
-                        <small class="d-block text-muted" style="font-size: 0.68rem; font-weight: 500;">(${formattedPerPc} ${unitName} / Pc)</small>
-                    </td>
-                    <td class="text-end font-weight-bold text-dark">
-                        ${formattedRequired} <span class="text-muted small">${unitName}</span>
-                    </td>
-                    <td class="text-end font-weight-bold text-info">
-                        ${formattedStock} <span class="text-muted small">${unitName}</span>
-                    </td>
-                    <td class="text-end">
-                        ${shortage > 0 
-                            ? `<span class="badge bg-danger-subtle text-danger font-weight-bold px-2 py-1" style="font-size: 0.7rem;">
-                                 <i class="fa fa-arrow-down me-1"></i>Short ${formattedShortage} ${unitName}
-                               </span>`
-                            : `<span class="badge bg-success-subtle text-success font-weight-bold px-2 py-1" style="font-size: 0.7rem;">
-                                 <i class="fa fa-check me-1"></i>In Stock
-                               </span>`
-                        }
-                    </td>
-                </tr>
-            `;
+            html += buildAuditRowHtml({
+                kind: 'rm',
+                id: rm.id,
+                badgeHtml: '<span class="badge bg-primary-subtle text-primary border border-primary me-1" style="font-size: 0.68rem;">Raw Material</span>',
+                name: rm.name || 'Material',
+                baseRecipeQty: baseRecipeQty,
+                recipeUnitName: recipeUnitName,
+                qtyPerPiece: qtyPerPiece,
+                requiredQty: requiredQty,
+                currentStock: currentStock,
+                unitName: unitName
+            });
         });
 
         // 2. Process Packaging Materials
@@ -718,54 +694,125 @@
             const wastePct = parseFloat(item.waste_percent) || 0;
             const baseRecipeQty = parseFloat(item.quantity) || 0;
             const qtyPerPiece = (baseRecipeQty / batchSize) * (1 + (wastePct / 100));
-            const requiredQty = qtyPerPiece * qtyToProduce;
+            const requiredQty = Math.round((qtyPerPiece * qtyToProduce) * 10000) / 10000;
             const currentStock = parseFloat(pm.current_stock) || 0;
             const unitName = pm.unit ? pm.unit.name : 'Piece';
-            const shortage = Math.max(0, requiredQty - currentStock);
 
-            const formattedBaseRecipe = formatQty(baseRecipeQty);
-            const formattedPerPc = formatQty(qtyPerPiece);
-            const formattedRequired = formatQty(requiredQty);
-            const formattedStock = formatQty(currentStock);
-            const formattedShortage = formatQty(shortage);
-
-            if (shortage > 0) {
-                totalShortageCount++;
-                shortageDetails.push(`Insufficient Packaging Material '${pm.name}'. Required: ${formattedRequired} ${unitName}, Available: ${formattedStock} ${unitName}. (Shortage: ${formattedShortage} ${unitName})`);
-            }
-
-            html += `
-                <tr style="${shortage > 0 ? 'background: #fff5f5;' : ''}">
-                    <td class="font-weight-bold text-dark">
-                        <span class="badge bg-purple-subtle text-purple border me-1" style="font-size: 0.68rem; color: #7c3aed; background: #f5f3ff; border-color: #ddd6fe !important;">Packaging</span>
-                        ${pm.name || 'Packaging Material'}
-                    </td>
-                    <td class="text-end font-weight-bold text-secondary">
-                        ${formattedBaseRecipe} <span class="text-muted small">${unitName}</span>
-                        <small class="d-block text-muted" style="font-size: 0.68rem; font-weight: 500;">(${formattedPerPc} / Pc)</small>
-                    </td>
-                    <td class="text-end font-weight-bold text-dark">
-                        ${formattedRequired} <span class="text-muted small">${unitName}</span>
-                    </td>
-                    <td class="text-end font-weight-bold text-info">
-                        ${formattedStock} <span class="text-muted small">${unitName}</span>
-                    </td>
-                    <td class="text-end">
-                        ${shortage > 0 
-                            ? `<span class="badge bg-danger-subtle text-danger font-weight-bold px-2 py-1" style="font-size: 0.7rem;">
-                                 <i class="fa fa-arrow-down me-1"></i>Short ${formattedShortage} ${unitName}
-                               </span>`
-                            : `<span class="badge bg-success-subtle text-success font-weight-bold px-2 py-1" style="font-size: 0.7rem;">
-                                 <i class="fa fa-check me-1"></i>In Stock
-                               </span>`
-                        }
-                    </td>
-                </tr>
-            `;
+            html += buildAuditRowHtml({
+                kind: 'pm',
+                id: pm.id,
+                badgeHtml: '<span class="badge bg-purple-subtle text-purple border me-1" style="font-size: 0.68rem; color: #7c3aed; background: #f5f3ff; border-color: #ddd6fe !important;">Packaging</span>',
+                name: pm.name || 'Packaging Material',
+                baseRecipeQty: baseRecipeQty,
+                recipeUnitName: unitName,
+                qtyPerPiece: qtyPerPiece,
+                requiredQty: requiredQty,
+                currentStock: currentStock,
+                unitName: unitName
+            });
         });
 
         $tbody.html(html);
         $container.show();
+        recalcAllAuditRows();
+    }
+
+    function buildAuditRowHtml(row) {
+        const prefix = row.kind === 'rm' ? 'rm_adjustments' : 'pm_adjustments';
+        const formattedBase = formatQty(row.baseRecipeQty);
+        const formattedPerPc = formatQty(row.qtyPerPiece);
+        const formattedReq = formatQty(row.requiredQty);
+        const formattedStock = formatQty(row.currentStock);
+
+        return `
+            <tr class="audit-item-row" data-name="${$('<div>').text(row.name).html()}" data-kind-label="${row.kind === 'rm' ? 'Raw Material' : 'Packaging Material'}" data-formula="${row.requiredQty}" data-stock="${row.currentStock}" data-unit="${$('<div>').text(row.unitName).html()}">
+                <td class="font-weight-bold text-dark">
+                    ${row.badgeHtml}
+                    ${$('<div>').text(row.name).html()}
+                </td>
+                <td class="text-end font-weight-bold text-secondary">
+                    ${formattedBase} <span class="text-muted small">${row.recipeUnitName}</span>
+                    <small class="d-block text-muted" style="font-size: 0.68rem; font-weight: 500;">(${formattedPerPc} ${row.unitName} / Pc)</small>
+                </td>
+                <td class="text-end font-weight-bold text-info">
+                    ${formattedStock} <span class="text-muted small">${row.unitName}</span>
+                </td>
+                <td class="text-end font-weight-bold text-dark">
+                    ${formattedReq} <span class="text-muted small">${row.unitName}</span>
+                </td>
+                <td class="text-end" style="background:#f8fbff;">
+                    <input type="number" step="0.0001" min="0"
+                        name="${prefix}[${row.id}][issued_qty]"
+                        value="${row.requiredQty}"
+                        class="form-control form-control-sm text-end fw-bold text-primary audit-issued-input"
+                        style="width:105px; display:inline-block; border-color:#93c5fd;"
+                        oninput="onAuditIssuedInput(this)">
+                </td>
+                <td class="text-end" style="background:#fff8f8;">
+                    <input type="number" step="0.0001" min="0"
+                        name="${prefix}[${row.id}][rejection_qty]"
+                        value="0"
+                        class="form-control form-control-sm text-end fw-bold text-danger audit-rejection-input"
+                        style="width:105px; display:inline-block; border-color:#fca5a5;"
+                        oninput="recalcAllAuditRows()">
+                </td>
+                <td class="text-end" style="background:#f4fbf7;">
+                    <span class="badge bg-success-subtle text-success fw-bold px-2 py-1 audit-return-badge">0 ${row.unitName}</span>
+                </td>
+                <td class="text-end audit-net-status-cell"></td>
+            </tr>
+        `;
+    }
+
+    function onAuditIssuedInput(el) {
+        $(el).data('user-edited', true);
+        recalcAllAuditRows();
+    }
+
+    function recalcAllAuditRows() {
+        const $badge = $('#auditSummaryBadge');
+        let totalShortageCount = 0;
+        let shortageDetails = [];
+
+        $('#auditTableBody .audit-item-row').each(function() {
+            const $row = $(this);
+            const name = $row.data('name');
+            const kindLabel = $row.data('kind-label');
+            const unitName = $row.data('unit');
+            const formulaQty = parseFloat($row.data('formula')) || 0;
+            const currentStock = parseFloat($row.data('stock')) || 0;
+
+            const $issuedEl = $row.find('.audit-issued-input');
+            const $rejEl = $row.find('.audit-rejection-input');
+
+            const rejectionQty = Math.max(0, parseFloat($rejEl.val()) || 0);
+            const netOut = Math.round((formulaQty + rejectionQty) * 10000) / 10000;
+
+            if (!$issuedEl.data('user-edited')) {
+                $issuedEl.val(netOut);
+            }
+            const issuedQty = Math.max(0, parseFloat($issuedEl.val()) || 0);
+            const returnQty = Math.max(0, Math.round((issuedQty - netOut) * 10000) / 10000);
+            const shortage = Math.max(0, Math.round((netOut - currentStock) * 10000) / 10000);
+
+            $row.find('.audit-return-badge').text((returnQty > 0 ? '↩ ' : '') + formatQty(returnQty) + ' ' + unitName);
+
+            let statusHtml = `<div class="fw-bold text-dark">-${formatQty(netOut)} ${unitName}</div>`;
+            if (shortage > 0) {
+                totalShortageCount++;
+                shortageDetails.push(`Insufficient ${kindLabel} '${name}'. Required: ${formatQty(netOut)} ${unitName}, Available: ${formatQty(currentStock)} ${unitName}. (Shortage: ${formatQty(shortage)} ${unitName})`);
+                $row.css('background', '#fff5f5');
+                statusHtml += `<span class="badge bg-danger-subtle text-danger font-weight-bold px-2 py-1" style="font-size: 0.68rem;">
+                    <i class="fa fa-arrow-down me-1"></i>Short ${formatQty(shortage)} ${unitName}
+                </span>`;
+            } else {
+                $row.css('background', '');
+                statusHtml += `<span class="badge bg-success-subtle text-success font-weight-bold px-2 py-1" style="font-size: 0.68rem;">
+                    <i class="fa fa-check me-1"></i>In Stock
+                </span>`;
+            }
+            $row.find('.audit-net-status-cell').html(statusHtml);
+        });
 
         if (totalShortageCount > 0) {
             $badge.html(`
@@ -774,7 +821,6 @@
                 </span>
             `);
 
-            // Dynamically show live TV News Ticker BEFORE button click
             const tickerHtml = `
                 <div class="news-headline-ticker">
                     <div class="ticker-header-badge">
@@ -799,7 +845,6 @@
                 </div>
             `;
             $('#dynamicTickerContainer').html(tickerHtml).slideDown(200);
-
         } else {
             $badge.html(`
                 <span class="badge bg-success-subtle text-success border border-success font-weight-bold px-2 py-1" style="font-size: 0.75rem;">

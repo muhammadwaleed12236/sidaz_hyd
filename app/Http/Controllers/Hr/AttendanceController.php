@@ -10,6 +10,7 @@ use App\Models\Hr\Employee;
 use App\Models\Hr\Holiday;
 use App\Models\Hr\Leave;
 use App\Models\Hr\Shift;
+use App\Services\AttendanceMetricsService;
 use App\Services\PayrollCalculationService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -17,6 +18,13 @@ use Illuminate\Support\Arr;
 
 class AttendanceController extends Controller
 {
+    protected AttendanceMetricsService $metrics;
+
+    public function __construct(?AttendanceMetricsService $metrics = null)
+    {
+        $this->metrics = $metrics ?? app(AttendanceMetricsService::class);
+    }
+
     public function index(Request $request)
     {
         if (! auth()->user()->can('hr.attendance.view')) {
@@ -72,35 +80,54 @@ class AttendanceController extends Controller
         $perPage = (int) $request->get('per_page', 1000);
         $employees = $query->orderBy('first_name')->paginate($perPage)->withQueryString();
 
-        // Calculate summary
-        // Calculate summary
+        foreach ($employees as $emp) {
+            $emp->is_weekly_off_today = $this->metrics->isWeeklyOff($emp, $today);
+        }
+
+        $isHoliday = Holiday::isHoliday($today);
+        $holiday = Holiday::getHoliday($today);
+
+        // Calculate accurate summary respecting holidays, weekly offs, and joining dates
         $allAttendances = Attendance::whereDate('date', $selectedDate)->get();
-        $totalActiveEmployees = Employee::where('status', 'active')->count();
-        
-        // 1. Present & Late (from key source: actual attendance records)
+        $activeEmployees = Employee::with('shift')->where('status', 'active')->get();
+
+        // 1. Present & Late (from actual attendance records)
         $presentCount = $allAttendances->where('status', 'present')->where('is_late', false)->count();
-        $lateCount = $allAttendances->filter(function($a) {
+        $lateCount = $allAttendances->filter(function ($a) {
             return $a->status == 'late' || ($a->status == 'present' && $a->is_late);
         })->count();
-        
-        // Get IDs of people who are physically here (present or late) so we don't count them as on leave
-        $presentOrLateIds = $allAttendances->whereIn('status', ['present', 'late'])->pluck('employee_id')->values()->toArray();
 
-        // 2. Leaves (from Leave model - source of truth for scheduled leaves)
-        // We exclude anyone who is marked present/late today (they showed up despite leave)
-        $leaveCount = Leave::where('status', 'approved')
+        $presentOrLateIds = $allAttendances->whereIn('status', ['present', 'late'])->pluck('employee_id')->flip();
+        $explicitLeaveIds = $allAttendances->where('status', 'leave')->pluck('employee_id')->flip();
+        $approvedLeaveIds = Leave::where('status', 'approved')
             ->whereDate('start_date', '<=', $selectedDate)
             ->whereDate('end_date', '>=', $selectedDate)
-            ->whereHas('employee', function($q) {
-                $q->where('status', 'active');
-            })
-            ->whereNotIn('employee_id', $presentOrLateIds)
-            ->count();
+            ->pluck('employee_id')
+            ->flip();
 
-        // 3. Absent
-        // Anyone active who is not Present, Late, or On Leave
-        $accountedForCount = $presentCount + $lateCount + $leaveCount;
-        $absentCount = max(0, $totalActiveEmployees - $accountedForCount);
+        $leaveCount = 0;
+        $absentCount = 0;
+        $dateStart = $today->copy()->startOfDay();
+
+        foreach ($activeEmployees as $activeEmp) {
+            if (isset($presentOrLateIds[$activeEmp->id])) {
+                continue;
+            }
+            if (isset($explicitLeaveIds[$activeEmp->id]) || isset($approvedLeaveIds[$activeEmp->id])) {
+                $leaveCount++;
+                continue;
+            }
+            if ($isHoliday) {
+                continue;
+            }
+            if ($activeEmp->joining_date && Carbon::parse($activeEmp->joining_date)->startOfDay()->gt($dateStart)) {
+                continue;
+            }
+            if ($this->metrics->isWeeklyOff($activeEmp, $today)) {
+                continue;
+            }
+            $absentCount++;
+        }
 
         $summary = [
             'present' => $presentCount,
@@ -108,9 +135,6 @@ class AttendanceController extends Controller
             'late' => $lateCount,
             'leave' => $leaveCount,
         ];
-
-        $isHoliday = Holiday::isHoliday($today);
-        $holiday = Holiday::getHoliday($today);
 
         // Get departments and designations for filter dropdowns
         $departments = Department::orderBy('name')->get();
@@ -142,6 +166,13 @@ class AttendanceController extends Controller
             $endDate = $request->get('date_to', Carbon::today()->format('Y-m-d'));
         }
 
+        $startCarbon = Carbon::parse($startDate)->startOfDay();
+        $endCarbon = Carbon::parse($endDate)->startOfDay();
+        if ($endCarbon->lt($startCarbon)) {
+            $endCarbon = $startCarbon->copy();
+            $endDate = $endCarbon->format('Y-m-d');
+        }
+
         $selectedEmployee = $request->get('employee_id');
         $selectedDepartment = $request->get('department_id');
         $selectedStatus = $request->get('status');
@@ -154,16 +185,16 @@ class AttendanceController extends Controller
         }
 
         if ($selectedDepartment) {
-            $query->whereHas('employee', function($q) use ($selectedDepartment) {
+            $query->whereHas('employee', function ($q) use ($selectedDepartment) {
                 $q->where('department_id', $selectedDepartment);
             });
         }
 
         if ($selectedStatus) {
             if ($selectedStatus == 'late') {
-                $query->where(function($q) {
+                $query->where(function ($q) {
                     $q->where('status', 'late')
-                      ->orWhere(function($sq) {
+                      ->orWhere(function ($sq) {
                           $sq->where('status', 'present')->where('is_late', true);
                       });
                 });
@@ -180,99 +211,108 @@ class AttendanceController extends Controller
             ->paginate($perPage)
             ->withQueryString();
 
-        // Calculate KPI summary for filtered dataset
-        $summaryQuery = Attendance::whereBetween('date', [$startDate, $endDate]);
-        if ($selectedEmployee) {
-            $summaryQuery->where('employee_id', $selectedEmployee);
-        }
-        if ($selectedDepartment) {
-            $summaryQuery->whereHas('employee', function($q) use ($selectedDepartment) {
-                $q->where('department_id', $selectedDepartment);
-            });
-        }
-        $summaryLogs = $summaryQuery->get();
+        // Preload period data once for fast, read-only reconciliation across all employees
+        $defaultShift = Shift::where('is_default', true)->first();
+        $preloadedHolidays = Holiday::whereBetween('date', [$startDate, $endDate])->get();
+        $allPeriodAttendances = Attendance::whereBetween('date', [$startDate, $endDate])
+            ->get()
+            ->groupBy('employee_id');
+        $allPeriodLeaves = Leave::where('status', 'approved')
+            ->whereDate('start_date', '<=', $endDate)
+            ->whereDate('end_date', '>=', $startDate)
+            ->get()
+            ->groupBy('employee_id');
 
-        // Self-healing / Recalculate any corrupted late_minutes
-        foreach ($summaryLogs as $att) {
-            if ($att->check_in_time) {
-                $emp = $att->employee;
-                $shift = $emp ? ($emp->shift ?? Shift::where('is_default', true)->first()) : null;
-                if ($shift) {
-                    $timeStr = $emp->custom_start_time ?: ($shift->start_time ? Carbon::parse($shift->start_time)->format('H:i:s') : null);
-                    if ($timeStr) {
-                        $shiftStart = Carbon::parse($att->date . ' ' . $timeStr);
-                        $graceEnd = $shiftStart->copy()->addMinutes($shift->grace_minutes ?? 0);
-                        $checkIn = Carbon::parse($att->date . ' ' . Carbon::parse($att->check_in_time)->format('H:i:s'));
-                        if ($checkIn->gt($graceEnd)) {
-                            $realLateMins = min(300, (int) $shiftStart->diffInMinutes($checkIn));
-                            if ($att->late_minutes != $realLateMins || !$att->is_late) {
-                                $att->is_late = true;
-                                $att->late_minutes = $realLateMins;
-                                $att->status = 'late';
-                                $att->save();
-                            }
-                        } else {
-                            if ($att->is_late || $att->late_minutes > 0) {
-                                $att->is_late = false;
-                                $att->late_minutes = 0;
-                                if ($att->status == 'late') $att->status = 'present';
-                                $att->save();
-                            }
+        $filteredEmployees = Employee::with(['department', 'designation', 'shift'])
+            ->when($selectedDepartment, fn ($q) => $q->where('department_id', $selectedDepartment))
+            ->when($selectedEmployee, fn ($q) => $q->where('id', $selectedEmployee))
+            ->orderBy('first_name')
+            ->get();
+
+        $asOfDate = Carbon::today();
+        $employeeSummaries = collect();
+        $dailyTimeline = collect();
+
+        $totalLogs = 0;
+        $presentCount = 0;
+        $lateCount = 0;
+        $absentCount = 0;
+        $absentUnrecordedCount = 0;
+        $leaveCount = 0;
+        $missingPunchCount = 0;
+        $totalHours = 0.0;
+        $totalLateMins = 0;
+
+        foreach ($filteredEmployees as $emp) {
+            $empAtts = $allPeriodAttendances->get($emp->id, collect());
+            $empLeaves = $allPeriodLeaves->get($emp->id, collect());
+
+            $reconciled = $this->metrics->buildPeriodSummary(
+                $emp,
+                $startCarbon,
+                $endCarbon,
+                $asOfDate,
+                $empAtts,
+                $preloadedHolidays,
+                $empLeaves,
+                $defaultShift
+            );
+
+            $totalLogs += $empAtts->count();
+            $presentCount += $reconciled['present_on_time'];
+            $lateCount += $reconciled['late'];
+            $absentCount += $reconciled['total_absent'];
+            $absentUnrecordedCount += $reconciled['absent_unrecorded'];
+            $leaveCount += $reconciled['leave'];
+            $missingPunchCount += $reconciled['missing_punch_days'];
+            $totalHours += $reconciled['total_hours'];
+            $totalLateMins += $reconciled['late_minutes_total'];
+
+            $employeeSummaries->push((object) [
+                'id' => $emp->id,
+                'full_name' => $emp->full_name,
+                'code' => $emp->employee_code ?? ('#' . $emp->id),
+                'department_name' => $emp->department->name ?? 'N/A',
+                'designation_name' => $emp->designation->name ?? 'N/A',
+                'shift_name' => $emp->shift->name ?? 'Default',
+                'total_logs' => $empAtts->count(),
+                'present_on_time' => $reconciled['present_on_time'],
+                'late' => $reconciled['late'],
+                'total_attended' => $reconciled['total_attended'],
+                'absent' => $reconciled['total_absent'],
+                'absent_unrecorded' => $reconciled['absent_unrecorded'],
+                'leave' => $reconciled['leave'],
+                'missing_punch_days' => $reconciled['missing_punch_days'],
+                'total_hours' => round($reconciled['total_hours'], 1),
+                'total_late_mins' => $reconciled['late_minutes_total'],
+            ]);
+
+            if ($selectedEmployee && (int) $emp->id === (int) $selectedEmployee) {
+                $timeline = collect($reconciled['daily_records'])->reverse()->values();
+                if ($selectedStatus) {
+                    $timeline = $timeline->filter(function ($row) use ($selectedStatus) {
+                        $st = strtolower($row['status']);
+                        if ($selectedStatus === 'leave') {
+                            return str_starts_with($st, 'leave');
                         }
-                    }
+                        return $st === $selectedStatus;
+                    })->values();
                 }
+                $dailyTimeline = $timeline;
             }
         }
 
-        $presentCount = $summaryLogs->where('status', 'present')->where('is_late', false)->count();
-        $lateCount = $summaryLogs->filter(fn($a) => $a->status == 'late' || ($a->status == 'present' && $a->is_late))->count();
-        $absentCount = $summaryLogs->where('status', 'absent')->count();
-        $leaveCount = $summaryLogs->where('status', 'leave')->count();
-        $totalHours = round($summaryLogs->sum('total_hours'), 2);
-        $totalLateMins = $summaryLogs->sum('late_minutes');
-
         $summary = [
-            'total_logs' => $summaryLogs->count(),
+            'total_logs' => $totalLogs,
             'present' => $presentCount,
             'late' => $lateCount,
             'absent' => $absentCount,
+            'absent_unrecorded' => $absentUnrecordedCount,
             'leave' => $leaveCount,
-            'total_hours' => $totalHours,
+            'missing_punches' => $missingPunchCount,
+            'total_hours' => round($totalHours, 2),
             'total_late_mins' => $totalLateMins,
         ];
-
-        // Calculate employee-wise summary table for master view
-        $employeeSummaries = Employee::with(['department', 'designation', 'shift'])
-            ->when($selectedDepartment, fn($q) => $q->where('department_id', $selectedDepartment))
-            ->orderBy('first_name')
-            ->get()
-            ->map(function ($emp) use ($startDate, $endDate) {
-                $logs = Attendance::where('employee_id', $emp->id)
-                    ->whereBetween('date', [$startDate, $endDate])
-                    ->get();
-
-                $presentOnTime = $logs->where('status', 'present')->where('is_late', false)->count();
-                $late = $logs->filter(fn($a) => $a->status == 'late' || ($a->status == 'present' && $a->is_late))->count();
-                $absent = $logs->where('status', 'absent')->count();
-                $leave = $logs->where('status', 'leave')->count();
-
-                return (object) [
-                    'id' => $emp->id,
-                    'full_name' => $emp->full_name,
-                    'code' => $emp->employee_code ?? ('#' . $emp->id),
-                    'department_name' => $emp->department->name ?? 'N/A',
-                    'designation_name' => $emp->designation->name ?? 'N/A',
-                    'shift_name' => $emp->shift->name ?? 'Default',
-                    'total_logs' => $logs->count(),
-                    'present_on_time' => $presentOnTime,
-                    'late' => $late,
-                    'total_attended' => $presentOnTime + $late,
-                    'absent' => $absent,
-                    'leave' => $leave,
-                    'total_hours' => round($logs->sum('total_hours'), 1),
-                    'total_late_mins' => $logs->sum('late_minutes'),
-                ];
-            });
 
         $selectedEmployeeModel = $selectedEmployee ? Employee::with(['department', 'designation', 'shift'])->find($selectedEmployee) : null;
 
@@ -280,7 +320,7 @@ class AttendanceController extends Controller
         $departments = Department::orderBy('name')->get();
 
         return view('hr.attendance.ledger', compact(
-            'attendances', 'employees', 'departments', 'summary', 'employeeSummaries', 'selectedEmployeeModel',
+            'attendances', 'employees', 'departments', 'summary', 'employeeSummaries', 'selectedEmployeeModel', 'dailyTimeline',
             'startDate', 'endDate', 'monthStr',
             'selectedEmployee', 'selectedDepartment', 'selectedStatus'
         ));
@@ -306,174 +346,183 @@ class AttendanceController extends Controller
         try {
             $attendanceDate = $request->input('date', 'today');
             $dateParsed = Carbon::parse($attendanceDate);
+            $dateYmd = $dateParsed->format('Y-m-d');
 
-            // Optimization: Fetch all needed employees with shifts in one query
+            // Optimization: Fetch all needed employees with shifts and existing attendance in two queries
             $empIds = array_keys($request->attendance);
-            \Log::info('Manual Attendance Save Request', ['count' => count($request->attendance), 'data' => $request->attendance]);
+            \Log::info('Manual Attendance Save Request', ['date' => $dateYmd, 'count' => count($request->attendance)]);
             $employees = Employee::with('shift')->whereIn('id', $empIds)->get()->keyBy('id');
-            // Get global punch gap for reference if needed (though mostly for UI/pull)
-            // $punchGap = \App\Models\Hr\HrSetting::getPunchGapMinutes();
+            $existingAttendances = Attendance::whereIn('employee_id', $empIds)
+                ->whereDate('date', $dateYmd)
+                ->get()
+                ->keyBy('employee_id');
+
+            $dailyPayrollQueue = [];
+
+            \DB::beginTransaction();
 
             foreach ($request->attendance as $empId => $data) {
-                // ONLY process if the row was explicitly touched by HR (is_dirty == 1)
                 $isDirty = isset($data['is_dirty']) && $data['is_dirty'] == '1';
-                
-                if ($isDirty) {
-                    $employee = $employees[$empId] ?? null;
-                    if (! $employee) {
-                        continue;
-                    }
-
-                    // Prepare update data
-                    $updateData = [];
-                    if (isset($data['status'])) {
-                        $updateData['status'] = $data['status'];
-                    }
-
-                    // We need to handle potential nulls if they select "empty" time
-                    $clockIn = $data['clock_in'] ?? null;
-                    $clockOut = $data['clock_out'] ?? null;
-
-                    // If status is marked present or late, but clock_in is empty, default clock_in to employee shift start time
-                    $reqStatus = $data['status'] ?? null;
-                    if (in_array($reqStatus, ['present', 'late']) && empty($clockIn)) {
-                        $clockIn = Carbon::parse($employee->getStartTime())->format('H:i');
-                    }
-
-                    $updateData['clock_in'] = $clockIn;
-                    $updateData['clock_out'] = $clockOut;
-
-                    // IMPORTANT: Update standard check_in_time/check_out_time timestamps
-                    // because the View and Biometric Service rely on these.
-                    if ($clockIn) {
-                        $updateData['check_in_time'] = Carbon::parse($dateParsed->format('Y-m-d').' '.$clockIn)->toDateTimeString();
-                        $updateData['check_in_location'] = 'Manual (HR)';
-                    } else {
-                        $updateData['check_in_time'] = null;
-                    }
-
-                    if ($clockOut) {
-                        $updateData['check_out_time'] = Carbon::parse($dateParsed->format('Y-m-d').' '.$clockOut)->toDateTimeString();
-                        $updateData['check_out_location'] = 'Manual (HR)';
-                    } else {
-                        $updateData['check_out_time'] = null;
-                    }
-
-                    // --- Recalculation Logic ---
-                    $isLate = false;
-                    $lateMinutes = 0;
-                    $isEarlyLeave = false;
-                    $earlyLeaveMinutes = 0;
-                    $totalHours = 0;
-
-                    $shiftStart = $employee->getStartTime();
-                    $shiftEnd = $employee->getEndTime();
-                    $graceMinutes = $employee->getGraceMinutes();
-
-                    // Create full Carbon instances for comparison
-                    // Note: We use the attendance date provided in request
-                    $shiftStartDt = Carbon::parse($dateParsed->format('Y-m-d').' '.Carbon::parse($shiftStart)->format('H:i:s'));
-                    $shiftEndDt = Carbon::parse($dateParsed->format('Y-m-d').' '.Carbon::parse($shiftEnd)->format('H:i:s'));
-
-                    // 1. Calculate Late & Early In
-                    $isEarlyIn = false;
-                    $earlyInMinutes = 0;
-
-                    if ($clockIn && ! empty($clockIn)) {
-                        $checkInDt = Carbon::parse($dateParsed->format('Y-m-d').' '.$clockIn);
-                        $graceTime = $shiftStartDt->copy()->addMinutes($graceMinutes);
-
-                        $newStatus = 'present'; // Default to present if checked in
-
-                        if ($checkInDt->gt($graceTime)) {
-                            $isLate = true;
-                            $lateMinutes = $checkInDt->diffInMinutes($shiftStartDt);
-                            $newStatus = 'late';
-                        } elseif ($checkInDt->lt($shiftStartDt)) {
-                             $isEarlyIn = true;
-                             $earlyInMinutes = $checkInDt->diffInMinutes($shiftStartDt);
-                        }
-
-                        // Only update status if the user didn't explicitly set it to something else (like 'leave' via input)
-                        if (! isset($data['status'])) {
-                            $updateData['status'] = $newStatus;
-                        } elseif ($data['status'] == 'present' && $newStatus == 'late') {
-                            $updateData['status'] = 'late';
-                        }
-                    }
-
-                    // 2. Calculate Early Leave
-                    if ($clockOut && ! empty($clockOut)) {
-                        $checkOutDt = Carbon::parse($dateParsed->format('Y-m-d').' '.$clockOut);
-
-                        if ($checkOutDt->lt($shiftEndDt)) {
-                            $isEarlyLeave = true;
-                            $earlyLeaveMinutes = $shiftEndDt->diffInMinutes($checkOutDt);
-                        }
-                    }
-
-                    // 3. Calculate Total Hours
-                    if (! empty($clockIn) && ! empty($clockOut)) {
-                        $in = Carbon::parse($clockIn);
-                        $out = Carbon::parse($clockOut);
-                        if ($out->gt($in)) {
-                            $totalHours = round($out->diffInMinutes($in) / 60, 2);
-                        }
-                    }
-
-                    // Handle 'Absent' Override - But Check for Leave First
-                    if (isset($data['status']) && $data['status'] == 'absent') {
-                        // Check if employee has approved leave on this date
-                        if (Leave::hasApprovedLeave($empId, $dateParsed)) {
-                            // Cannot mark absent - employee has approved leave
-                            $leave = Leave::getApprovedLeave($empId, $dateParsed);
-                            return response()->json([
-                                'error' => "Cannot mark {$employee->full_name} as absent. Employee has approved {$leave->leave_type} leave from " . 
-                                          Carbon::parse($leave->start_date)->format('d/m') . " to " . 
-                                          Carbon::parse($leave->end_date)->format('d/m/Y') . "."
-                            ], 422);
-                        }
-                        
-                        $updateData['clock_in'] = null;
-                        $updateData['clock_out'] = null;
-                        $updateData['check_in_time'] = null;
-                        $updateData['check_out_time'] = null;
-                        $isLate = false;
-                        $lateMinutes = 0;
-                        $isEarlyIn = false;
-                        $earlyInMinutes = 0;
-                        $isEarlyLeave = false;
-                        $earlyLeaveMinutes = 0;
-                        $totalHours = 0;
-                    }
-
-                    // Check if employee has approved leave (auto-set to leave status)
-                    if (Leave::hasApprovedLeave($empId, $dateParsed) && (!isset($data['status']) || $data['status'] != 'leave')) {
-                        // If employee has leave but HR hasn't explicitly set it, auto-set to leave
-                        if (!isset($data['clock_in']) && !isset($data['clock_out'])) {
-                            $updateData['status'] = 'leave';
-                        }
-                    }
-
-                    $updateData['is_late'] = $isLate;
-                    $updateData['late_minutes'] = $lateMinutes;
-                    $updateData['is_early_in'] = $isEarlyIn;
-                    $updateData['early_in_minutes'] = $earlyInMinutes;
-                    $updateData['is_early_leave'] = $isEarlyLeave;
-                    $updateData['early_leave_minutes'] = $earlyLeaveMinutes;
-                    $updateData['total_hours'] = $totalHours;
-
-                    // Perform Update
-                    $attendanceRecord = Attendance::updateOrCreate(
-                        ['employee_id' => $empId, 'date' => $dateParsed->format('Y-m-d')],
-                        $updateData
-                    );
-
-                    // Auto-generate daily payroll if checkout time was added
-                    if (!empty($clockOut) && $attendanceRecord) {
-                        $this->autoGenerateDailyPayroll($employee, $attendanceRecord);
-                    }
+                if (! $isDirty) {
+                    continue;
                 }
+
+                $employee = $employees[$empId] ?? null;
+                if (! $employee) {
+                    continue;
+                }
+
+                $existingAtt = $existingAttendances->get($empId);
+                $reqStatus = $data['status'] ?? null;
+                $clockIn = isset($data['clock_in']) && $data['clock_in'] !== '' ? $data['clock_in'] : null;
+                $clockOut = isset($data['clock_out']) && $data['clock_out'] !== '' ? $data['clock_out'] : null;
+
+                // Handle 'Absent' Override - Check for Approved Leave First
+                if ($reqStatus === 'absent') {
+                    if (Leave::hasApprovedLeave($empId, $dateParsed)) {
+                        \DB::rollBack();
+                        $leave = Leave::getApprovedLeave($empId, $dateParsed);
+
+                        return response()->json([
+                            'error' => "Cannot mark {$employee->full_name} as absent. Employee has approved {$leave->leave_type} leave from " .
+                                      Carbon::parse($leave->start_date)->format('d/m') . ' to ' .
+                                      Carbon::parse($leave->end_date)->format('d/m/Y') . '.',
+                        ], 422);
+                    }
+
+                    Attendance::updateOrCreate(
+                        ['employee_id' => $empId, 'date' => $dateYmd],
+                        [
+                            'status' => 'absent',
+                            'clock_in' => null,
+                            'clock_out' => null,
+                            'check_in_time' => null,
+                            'check_out_time' => null,
+                            'check_in_location' => 'Manual (HR)',
+                            'check_out_location' => null,
+                            'is_late' => false,
+                            'late_minutes' => 0,
+                            'is_early_in' => false,
+                            'early_in_minutes' => 0,
+                            'is_early_leave' => false,
+                            'early_leave_minutes' => 0,
+                            'total_hours' => 0,
+                            'notes' => 'Marked Absent manually by HR',
+                        ]
+                    );
+                    continue;
+                }
+
+                // Handle Approved Leave or explicit Leave status
+                if ($reqStatus === 'leave' || (Leave::hasApprovedLeave($empId, $dateParsed) && empty($clockIn) && empty($clockOut))) {
+                    Attendance::updateOrCreate(
+                        ['employee_id' => $empId, 'date' => $dateYmd],
+                        [
+                            'status' => 'leave',
+                            'clock_in' => null,
+                            'clock_out' => null,
+                            'check_in_time' => null,
+                            'check_out_time' => null,
+                            'check_in_location' => 'Manual (HR)',
+                            'check_out_location' => null,
+                            'is_late' => false,
+                            'late_minutes' => 0,
+                            'is_early_in' => false,
+                            'early_in_minutes' => 0,
+                            'is_early_leave' => false,
+                            'early_leave_minutes' => 0,
+                            'total_hours' => 0,
+                        ]
+                    );
+                    continue;
+                }
+
+                // If marked present/late with both times empty, default check-in to employee's shift start
+                if (in_array($reqStatus, ['present', 'late']) && empty($clockIn) && empty($clockOut)) {
+                    $clockIn = Carbon::parse($employee->getStartTime())->format('H:i');
+                }
+
+                // Preserve existing biometric seconds & source when HR did not modify that specific field
+                $existingInHi = ($existingAtt && $existingAtt->check_in_time)
+                    ? Carbon::parse($existingAtt->check_in_time)->format('H:i')
+                    : null;
+                $existingOutHi = ($existingAtt && $existingAtt->check_out_time)
+                    ? Carbon::parse($existingAtt->check_out_time)->format('H:i')
+                    : null;
+
+                if ($clockIn && $existingInHi === $clockIn) {
+                    $finalCheckIn = $existingAtt->check_in_time;
+                    $finalCheckInLoc = $existingAtt->check_in_location ?: 'Manual (HR)';
+                } elseif ($clockIn) {
+                    $finalCheckIn = Carbon::parse($dateYmd . ' ' . $clockIn)->toDateTimeString();
+                    $finalCheckInLoc = 'Manual (HR)';
+                } else {
+                    $finalCheckIn = null;
+                    $finalCheckInLoc = null;
+                }
+
+                if ($clockOut && $existingOutHi === $clockOut) {
+                    $finalCheckOut = $existingAtt->check_out_time;
+                    $finalCheckOutLoc = $existingAtt->check_out_location ?: 'Manual (HR)';
+                } elseif ($clockOut) {
+                    $finalCheckOut = Carbon::parse($dateYmd . ' ' . $clockOut)->toDateTimeString();
+                    $finalCheckOutLoc = 'Manual (HR)';
+                } else {
+                    $finalCheckOut = null;
+                    $finalCheckOutLoc = null;
+                }
+
+                $eval = $this->metrics->evaluateTimings($employee, $dateYmd, $finalCheckIn, $finalCheckOut);
+
+                $finalStatus = $reqStatus ?: ($eval['is_late'] ? 'late' : 'present');
+                if ($finalCheckIn && $eval['is_late']) {
+                    $finalStatus = 'late';
+                } elseif ($finalCheckIn && ! $eval['is_late'] && $reqStatus === 'late') {
+                    // Respect explicit manual 'late' if HR chose it, otherwise present
+                    $finalStatus = 'late';
+                } elseif (! $finalCheckIn && $finalCheckOut) {
+                    $finalStatus = 'present';
+                }
+
+                $notes = ($existingAtt && $existingAtt->notes) ? $existingAtt->notes : null;
+                if ($finalCheckIn && in_array($notes, ['Biometric Check-Out only (Missing Check-In)', 'Marked Absent manually by HR'])) {
+                    $notes = null;
+                } elseif (! $finalCheckIn && $finalCheckOut) {
+                    $notes = 'Manual Check-Out only (Missing Check-In)';
+                }
+
+                $updateData = [
+                    'status' => $finalStatus,
+                    'clock_in' => $clockIn,
+                    'clock_out' => $clockOut,
+                    'check_in_time' => $finalCheckIn,
+                    'check_out_time' => $finalCheckOut,
+                    'check_in_location' => $finalCheckInLoc,
+                    'check_out_location' => $finalCheckOutLoc,
+                    'is_late' => $finalCheckIn ? $eval['is_late'] : false,
+                    'late_minutes' => $finalCheckIn ? $eval['late_minutes'] : 0,
+                    'is_early_in' => $finalCheckIn ? $eval['is_early_in'] : false,
+                    'early_in_minutes' => $finalCheckIn ? $eval['early_in_minutes'] : 0,
+                    'is_early_leave' => $finalCheckOut ? $eval['is_early_leave'] : false,
+                    'early_leave_minutes' => $finalCheckOut ? $eval['early_leave_minutes'] : 0,
+                    'total_hours' => ($finalCheckIn && $finalCheckOut) ? $eval['total_hours'] : 0,
+                    'notes' => $notes,
+                ];
+
+                $attendanceRecord = Attendance::updateOrCreate(
+                    ['employee_id' => $empId, 'date' => $dateYmd],
+                    $updateData
+                );
+
+                if (! empty($clockOut) && $attendanceRecord) {
+                    $dailyPayrollQueue[] = [$employee, $attendanceRecord];
+                }
+            }
+
+            \DB::commit();
+
+            foreach ($dailyPayrollQueue as [$empItem, $attItem]) {
+                $this->autoGenerateDailyPayroll($empItem, $attItem);
             }
 
             return response()->json([
@@ -481,6 +530,7 @@ class AttendanceController extends Controller
                 'reload' => true,
             ]);
         } catch (\Exception $e) {
+            \DB::rollBack();
             return response()->json(['error' => $e->getMessage()], 400);
         }
     }
@@ -1016,11 +1066,10 @@ class AttendanceController extends Controller
             }
 
             // Check if payroll already exists for this date
-            $month = Carbon::parse($attendance->date)->format('Y-m');
+            $attDateYmd = Carbon::parse($attendance->date)->format('Y-m-d');
             $payroll = \App\Models\Hr\Payroll::where('employee_id', $employee->id)
-                ->where('month', $month)
                 ->where('payroll_type', 'daily')
-                ->whereDate('created_at', $attendance->date)
+                ->where('month', $attDateYmd)
                 ->first();
 
             $payrollService = app(PayrollCalculationService::class);
@@ -1103,20 +1152,21 @@ class AttendanceController extends Controller
     }
 
     /**
-     * Manually trigger mark absent command
+     * Manually trigger mark absent command for the selected date (defaults to today)
      */
-    public function markAbsent()
+    public function markAbsent(Request $request)
     {
         if (! auth()->user()->can('hr.attendance.create')) {
             return response()->json(['error' => 'Unauthorized action.'], 403);
         }
 
         try {
-            \Illuminate\Support\Facades\Artisan::call('attendance:mark-absent');
+            $date = $request->input('date') ? Carbon::parse($request->input('date'))->format('Y-m-d') : date('Y-m-d');
+            \Illuminate\Support\Facades\Artisan::call('attendance:mark-absent', ['date' => $date]);
 
             return response()->json([
                 'success' => true,
-                'message' => 'Absent marking process completed successfully.',
+                'message' => "Absent marking process completed for {$date}.",
             ]);
         } catch (\Exception $e) {
             return response()->json(['error' => $e->getMessage()], 500);

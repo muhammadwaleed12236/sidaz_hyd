@@ -227,6 +227,11 @@
                     </div>
                 </div>
                 <div class="erp-hdr-actions">
+                    @canany(['raw_materials.create', 'raw_materials.edit'])
+                        <button type="button" class="btn-hdr open-stock-adjust-btn" data-id="" data-action="out" style="background:#fffbeb; color:#b45309; border-color:#f59e0b;">
+                            <i class="fas fa-exchange-alt"></i> Stock In / Out
+                        </button>
+                    @endcanany
                     @can('raw_materials.create')
                         <button type="button" class="btn-hdr btn-hdr-primary" data-toggle="modal" data-target="#exampleModal" id="reset">
                             <i class="fas fa-plus"></i> Add Material
@@ -246,6 +251,7 @@
                             <th>Department</th>
                             <th>Type</th>
                             <th>Unit</th>
+                            <th class="text-end">Current Stock</th>
                             <th class="text-end">Price</th>
                             <th class="text-center">Status</th>
                             <th class="d-none">Min Stock</th>
@@ -279,6 +285,19 @@
                                     @endif
                                 </td>
 
+                                @php
+                                    $rmStockVal = (float) ($rm->current_stock ?? 0);
+                                    $rmMinVal = (float) ($rm->min_stock ?? 0);
+                                    $rmIsLow = $rmStockVal <= 0 || ($rmMinVal > 0 && $rmStockVal <= $rmMinVal);
+                                    $rmStockFmt = rtrim(rtrim(number_format($rmStockVal, 4, '.', ''), '0'), '.');
+                                    $rmStockFmt = $rmStockFmt === '' ? '0' : $rmStockFmt;
+                                @endphp
+                                <td class="text-end">
+                                    <span class="badge {{ $rmIsLow ? 'bg-danger text-white' : 'bg-success text-white' }}" style="font-size:0.75rem; padding:4px 8px;">
+                                        {{ $rmStockFmt }} {{ $rm->unit->short_code ?? '' }}
+                                    </span>
+                                </td>
+
                                 <td class="text-end fw-bold text-success price">Rs. {{ number_format((float)$rm->price, 2) }}</td>
 
                                 <td class="text-center status" data-status="{{ $rm->status }}">
@@ -293,6 +312,11 @@
                                 <td class="d-none description">{{ $rm->description }}</td>
 
                                 <td class="text-center">
+                                    @canany(['raw_materials.create', 'raw_materials.edit'])
+                                        <button type="button" class="btn btn-warning btn-sm fw-bold open-stock-adjust-btn text-dark" data-id="{{ $rm->id }}" data-action="out" title="Manual Stock In / Out">
+                                            <i class="fas fa-exchange-alt"></i> In/Out
+                                        </button>
+                                    @endcanany
                                     @include('admin_panel.partials.action_buttons', [
                                         'editRoute' => route('raw_materials.store'),
                                         'deleteRoute' => route('raw_materials.delete', $rm->id),
@@ -342,6 +366,12 @@
                                 <div style="font-size:0.65rem; font-weight:700; color:var(--erp-muted); text-transform:uppercase;">Unit Price</div>
                                 <div class="fw-bold text-success fs-6">Rs. {{ number_format((float)$rm->price, 2) }}</div>
                             </div>
+                            <div class="text-center">
+                                <div style="font-size:0.65rem; font-weight:700; color:var(--erp-muted); text-transform:uppercase;">Current Stock</div>
+                                <span class="badge {{ ((float)($rm->current_stock ?? 0) <= 0) ? 'bg-danger text-white' : 'bg-success text-white' }}">
+                                    {{ rtrim(rtrim(number_format((float)($rm->current_stock ?? 0), 4, '.', ''), '0'), '.') ?: '0' }} {{ $rm->unit->short_code ?? '' }}
+                                </span>
+                            </div>
                             <div class="text-end">
                                 <span class="rm-id-badge">ID: #{{ $rm->id }}</span>
                             </div>
@@ -361,6 +391,11 @@
                         <span class="d-none status" data-status="{{ $rm->status }}"></span>
 
                         <div class="rm-mcard-actions">
+                            @canany(['raw_materials.create', 'raw_materials.edit'])
+                                <button type="button" class="btn-act open-stock-adjust-btn" data-id="{{ $rm->id }}" data-action="out" style="background:#fffbeb; color:#b45309; border-color:#f59e0b; grid-column: 1 / -1;">
+                                    <i class="fas fa-exchange-alt"></i> Stock In / Out
+                                </button>
+                            @endcanany
                             @can('raw_materials.edit')
                                 <button type="button" class="btn-act btn-act-edit edit-btn">
                                     <i class="fas fa-edit"></i> Edit
@@ -483,6 +518,13 @@
         </div>
     </div>
 </div>
+
+@include('admin_panel.partials.material_stock_adjust_modal', [
+    'materials' => $rawMaterials,
+    'materialLabel' => 'Raw Material',
+    'adjustRoute' => route('raw_materials.adjust_stock'),
+    'historyRouteTemplate' => route('raw_materials.stock_history', ['id' => '__ID__']),
+])
 
 @endsection
 

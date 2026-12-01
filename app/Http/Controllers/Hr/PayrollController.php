@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Hr\Attendance;
 use App\Models\Hr\Employee;
 use App\Models\Hr\Payroll;
+use App\Services\AttendanceMetricsService;
 use App\Services\PayrollCalculationService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -20,6 +21,11 @@ class PayrollController extends Controller
     public function __construct(PayrollCalculationService $payrollService)
     {
         $this->payrollService = $payrollService;
+    }
+
+    private function metrics(): AttendanceMetricsService
+    {
+        return app(AttendanceMetricsService::class);
     }
 
     /**
@@ -295,26 +301,22 @@ class PayrollController extends Controller
                     $daysInMonth = 30;
                 }
 
-                $attendances = Attendance::where('employee_id', $payroll->employee_id)
-                    ->whereBetween('date', [$startDate->format('Y-m-d'), $endDate->format('Y-m-d')])
-                    ->get();
-
                 $attBreakdown = $this->getAttendanceBreakdown($payroll);
 
-                $presentCount = $attBreakdown['days_present_total'] ?? $attendances->filter(fn($a) => in_array(strtolower($a->status ?? ''), ['present', 'late']))->count();
-                $lateCount = $attBreakdown['late_check_ins'] ?? $attendances->filter(fn($a) => strtolower($a->status ?? '') === 'late' || $a->is_late)->count();
-                $absentCount = $attBreakdown['days_absent'] ?? $attendances->filter(fn($a) => strtolower($a->status ?? '') === 'absent')->count();
-
-                $otData = $this->calculateOvertimeMetrics($payroll, $attendances);
+                $presentCount = $attBreakdown['days_present_total'] ?? 0;
+                $lateCount = $attBreakdown['late_check_ins'] ?? 0;
+                $absentCount = $attBreakdown['days_absent'] ?? 0;
+                $otHours = $attBreakdown['overtime_hours'] ?? 0;
+                $otEarnings = $attBreakdown['overtime_earnings'] ?? 0;
 
                 $payroll->attendance_days = $daysInMonth;
                 $payroll->attendance_present = $presentCount;
                 $payroll->attendance_late = $lateCount;
                 $payroll->attendance_absent = $absentCount;
-                $payroll->ot_hours = $otData['hours'];
-                $payroll->ot_amount = $otData['earnings'];
+                $payroll->ot_hours = $otHours;
+                $payroll->ot_amount = $otEarnings;
 
-                $gross = $payroll->basic_salary + $payroll->allowances + $payroll->manual_allowances + $otData['earnings'];
+                $gross = $payroll->basic_salary + $payroll->allowances + $payroll->manual_allowances + $otEarnings;
                 $attDeduction = floatval($attBreakdown['total_deduction'] ?? 0);
                 $otherDeductions = floatval($payroll->deductions) + floatval($payroll->manual_deductions) + floatval($payroll->carried_forward_deduction);
 
@@ -552,55 +554,49 @@ class PayrollController extends Controller
         $perDayRate = ($payroll->basic_salary > 0) ? ($payroll->basic_salary / 30) : 0;
         
         if ($payroll->payroll_type === 'monthly') {
-            // For monthly payroll, get attendance stats for the entire month
+            // For monthly payroll, reconcile full month attendance via AttendanceMetricsService
             $startDate = \Carbon\Carbon::parse($payroll->month . '-01')->startOfMonth();
             $endDate = \Carbon\Carbon::parse($payroll->month . '-01')->endOfMonth();
-            
-            $totalWorkingDays = $this->getWorkingDaysInRange($startDate, $endDate);
-            
-            $attendances = Attendance::where('employee_id', $employee->id)
-                ->whereBetween('date', [$startDate->format('Y-m-d'), $endDate->format('Y-m-d')])
-                ->orderBy('date', 'asc')
-                ->get();
-            
-            $hasData = $attendances->count() > 0;
-            $daysLeave = $attendances->filter(fn($att) => strtolower($att->status) === 'leave')->count();
+            $asOfDate = \Carbon\Carbon::today();
 
-            $shift = $employee->shift ?? \App\Models\Hr\Shift::where('is_default', true)->first();
-            $shiftStartStr = $employee->custom_start_time ?: ($shift ? \Carbon\Carbon::parse($shift->start_time)->format('H:i:s') : '08:30:00');
-            $graceMins = $shift ? ($shift->grace_minutes ?? 5) : 5;
-            $lateThreshold = \Carbon\Carbon::parse($shiftStartStr)->addMinutes($graceMins)->format('H:i:s');
+            $periodSummary = $this->metrics()->buildPeriodSummary(
+                $employee,
+                $startDate,
+                $endDate,
+                $asOfDate,
+                null,
+                null,
+                null,
+                null,
+                $hrPolicy
+            );
 
-            $lateAttendancesList = $attendances->filter(function ($att) use ($lateThreshold) {
-                if ($att->check_in_time) {
-                    $checkInTimeStr = \Carbon\Carbon::parse($att->check_in_time)->format('H:i:s');
-                    return $checkInTimeStr > $lateThreshold;
-                }
-                return ($att->is_late || strtolower($att->status ?? '') === 'late');
-            })->values();
+            $totalWorkingDays = $periodSummary['working_days'];
+            $attendances = collect($periodSummary['daily_records'])
+                ->pluck('attendance')
+                ->filter()
+                ->values();
 
-            $lateCheckIns = $lateAttendancesList->count();
-            $daysPresentOnTime = $attendances->filter(fn($att) => strtolower($att->status) === 'present' && !$att->is_late)->count();
-            $daysPresentTotal = $daysPresentOnTime + $lateCheckIns;
-            $weeklyOffDays = $employee->getWeeklyOffDays();
-            $daysAbsent = $attendances->filter(function ($att) use ($weeklyOffDays) {
-                if (strtolower($att->status) !== 'absent') return false;
-                $dayOfWeek = \Carbon\Carbon::parse($att->date)->dayOfWeek;
-                return !in_array($dayOfWeek, $weeklyOffDays);
-            })->count();
-            $daysLeave = $attendances->filter(function ($att) use ($weeklyOffDays) {
-                if (strtolower($att->status) !== 'leave') return false;
-                $dayOfWeek = \Carbon\Carbon::parse($att->date)->dayOfWeek;
-                return !in_array($dayOfWeek, $weeklyOffDays);
-            })->count();
+            $hasData = (
+                $periodSummary['present_on_time']
+                + $periodSummary['late']
+                + $periodSummary['absent_recorded']
+                + $periodSummary['absent_unrecorded']
+                + $periodSummary['leave']
+            ) > 0;
+
+            $daysPresentOnTime = $periodSummary['present_on_time'];
+            $lateCheckIns = $periodSummary['late'];
+            $daysPresentTotal = $periodSummary['total_attended'];
+            $daysAbsent = $periodSummary['total_absent'];
+            $daysLeave = $periodSummary['leave'];
             $totalDeductionDays = $daysAbsent + $daysLeave;
-            $earlyCheckOuts = $attendances->where('is_early_leave', true)->count();
-            
-            // Calculate deduction breakdown
-            $lateMinutesTotal = $attendances->sum('late_minutes');
-            $earlyMinutesTotal = $attendances->sum('early_leave_minutes');
-            $totalHoursWorked = round($attendances->sum('total_hours'), 1);
-            
+            $earlyCheckOuts = $periodSummary['early_check_outs'];
+
+            $lateMinutesTotal = $periodSummary['late_minutes_total'];
+            $earlyMinutesTotal = $periodSummary['early_minutes_total'];
+            $totalHoursWorked = round($periodSummary['total_hours'], 1);
+
             // Calculate Absence Deduction based on HR Policy
             if ($hrPolicy && $hrPolicy->absence_deduction_type === 'fixed') {
                 $singleAbsenceDeduction = floatval($hrPolicy->absence_fixed_amount);
@@ -614,7 +610,6 @@ class PayrollController extends Controller
             $lateDeduction = 0;
             $latePenaltyRate = 0;
             if ($hrPolicy && $hrPolicy->late_penalty_type === '3_lates_1_day') {
-                // Every 3 late check-ins deduct 1 day salary
                 $lateDeductionDays = floor($lateCheckIns / 3);
                 $lateDeduction = round($lateDeductionDays * $perDayRate, 2);
                 $latePenaltyRate = round($perDayRate / 3, 2);
@@ -627,50 +622,30 @@ class PayrollController extends Controller
             $otData = $this->calculateOvertimeMetrics($payroll, $attendances);
             $overtimeHoursTotal = $otData['hours'];
             $overtimeEarnings = $otData['earnings'];
-            
+
             $perDayDeduction = $singleAbsenceDeduction;
-            $absentDays = $attendances->filter(function ($att) use ($weeklyOffDays) {
-                if (!in_array(strtolower($att->status), ['absent', 'leave'])) return false;
-                $dayOfWeek = \Carbon\Carbon::parse($att->date)->dayOfWeek;
-                return !in_array($dayOfWeek, $weeklyOffDays);
-            })->map(function ($att) use ($singleAbsenceDeduction) {
+            $absentDays = collect($periodSummary['absent_records'])->map(function ($rec) use ($singleAbsenceDeduction) {
                 return [
-                    'date' => \Carbon\Carbon::parse($att->date)->format('d/m/Y'),
-                    'day' => \Carbon\Carbon::parse($att->date)->format('l'),
-                    'status' => ucfirst($att->status),
+                    'date' => $rec['date'],
+                    'day' => $rec['day'],
+                    'status' => $rec['status'],
                     'deduction' => $singleAbsenceDeduction,
                 ];
             })->values()->toArray();
 
-            $lateDays = $lateAttendancesList->map(function ($att, $idx) use ($hrPolicy, $perDayRate, $shiftStartStr) {
-                $timeIn = $att->check_in_time ?: $att->clock_in;
+            $lateDays = collect($periodSummary['late_records'])->values()->map(function ($rec, $idx) use ($hrPolicy, $perDayRate) {
                 $itemDeduction = 0;
-
                 if ($hrPolicy && $hrPolicy->late_penalty_type === '3_lates_1_day') {
-                    // Show full 1 day deduction on every 3rd late arrival
                     $itemDeduction = (($idx + 1) % 3 === 0) ? $perDayRate : 0;
                 } elseif ($hrPolicy && $hrPolicy->late_penalty_type === 'fixed_per_instance') {
                     $itemDeduction = $hrPolicy->late_penalty_amount;
                 }
 
-                $lateMins = intval($att->late_minutes ?? 0);
-                if (($lateMins <= 0 || $lateMins > 1440) && $timeIn) {
-                    $dateYmd = \Carbon\Carbon::parse($att->date)->format('Y-m-d');
-                    $shiftStartHis = \Carbon\Carbon::parse($shiftStartStr)->format('H:i:s');
-                    $checkInHis = \Carbon\Carbon::parse($timeIn)->format('H:i:s');
-
-                    $shiftStartDt = \Carbon\Carbon::parse($dateYmd . ' ' . $shiftStartHis);
-                    $checkInDt = \Carbon\Carbon::parse($dateYmd . ' ' . $checkInHis);
-                    if ($checkInDt->gt($shiftStartDt)) {
-                        $lateMins = $checkInDt->diffInMinutes($shiftStartDt);
-                    }
-                }
-
                 return [
-                    'date' => \Carbon\Carbon::parse($att->date)->format('d/m/Y'),
-                    'day' => \Carbon\Carbon::parse($att->date)->format('l'),
-                    'check_in' => $timeIn ? \Carbon\Carbon::parse($timeIn)->format('h:i A') : 'N/A',
-                    'late_minutes' => $lateMins,
+                    'date' => $rec['date'],
+                    'day' => $rec['day'],
+                    'check_in' => $rec['check_in'],
+                    'late_minutes' => $rec['late_minutes'],
                     'deduction' => round($itemDeduction, 2),
                 ];
             })->toArray();
@@ -692,28 +667,28 @@ class PayrollController extends Controller
                 $earlyPenaltyRate = floatval($hrPolicy->early_checkout_penalty_amount);
             }
 
-            $earlyDays = $attendances->where('is_early_leave', true)->values()->map(function ($att, $idx) use ($hrPolicy, $perDayRate) {
-                $timeOut = $att->check_out_time ?: $att->clock_out;
+            $earlyDays = collect($periodSummary['early_records'])->values()->map(function ($rec, $idx) use ($hrPolicy, $perDayRate) {
                 $itemDeduction = 0;
                 if ($hrPolicy && $hrPolicy->early_checkout_penalty_type === '3_earlies_1_day') {
                     $itemDeduction = (($idx + 1) % 3 === 0) ? $perDayRate : 0;
                 } elseif ($hrPolicy && $hrPolicy->early_checkout_penalty_type === 'fixed_per_instance') {
                     $itemDeduction = floatval($hrPolicy->early_checkout_penalty_amount);
                 }
+
                 return [
-                    'date' => \Carbon\Carbon::parse($att->date)->format('d/m/Y'),
-                    'day' => \Carbon\Carbon::parse($att->date)->format('l'),
-                    'check_out' => $timeOut ? \Carbon\Carbon::parse($timeOut)->format('h:i A') : 'N/A',
-                    'early_minutes' => $att->early_leave_minutes ?? 0,
+                    'date' => $rec['date'],
+                    'day' => $rec['day'],
+                    'check_out' => $rec['check_out'],
+                    'early_minutes' => $rec['early_minutes'],
                     'deduction' => round($itemDeduction, 2),
                 ];
-            })->values()->toArray();
+            })->toArray();
 
             $earlyDeductionFromDays = array_sum(array_column($earlyDays, 'deduction'));
             if ($earlyDeductionFromDays > 0) {
                 $earlyDeduction = $earlyDeductionFromDays;
             }
-            
+
             return [
                 'has_data' => $hasData,
                 'data_message' => $hasData ? null : 'Attendance data incomplete for this period',
@@ -725,7 +700,10 @@ class PayrollController extends Controller
                 'days_present' => $daysPresentOnTime,
                 'days_present_total' => $daysPresentTotal,
                 'days_absent' => $daysAbsent,
+                'days_absent_recorded' => $periodSummary['absent_recorded'],
+                'days_absent_unrecorded' => $periodSummary['absent_unrecorded'],
                 'days_leave' => $daysLeave,
+                'missing_punch_days' => $periodSummary['missing_punch_days'],
                 'late_check_ins' => $lateCheckIns,
                 'early_check_outs' => $earlyCheckOuts,
                 'late_minutes_total' => $lateMinutesTotal,
@@ -875,7 +853,7 @@ class PayrollController extends Controller
                     ->whereDate('date', $request->date)
                     ->first();
 
-                if (! $attendance || ! $attendance->clock_out) {
+                if (! $attendance || (! $attendance->clock_out && ! $attendance->check_out_time)) {
                     return response()->json([
                         'errors' => ['date' => ['No completed attendance record found for this date.']],
                     ], 422);
@@ -1051,7 +1029,7 @@ class PayrollController extends Controller
                     ->whereDate('date', $request->date)
                     ->first();
 
-                if (! $attendance || ! $attendance->clock_out) {
+                if (! $attendance || (! $attendance->clock_out && ! $attendance->check_out_time)) {
                     $errors[] = $employee->full_name . ': No completed attendance found.';
                     continue;
                 }
@@ -1714,39 +1692,9 @@ class PayrollController extends Controller
         }
 
         $shift = $employee->shift ?? \App\Models\Hr\Shift::where('is_default', true)->first();
-        // Shift model casts start_time/end_time as datetime Carbon objects — extract only time part
-        $shiftStartStr = $employee->custom_start_time
-            ?: ($shift ? \Carbon\Carbon::parse($shift->start_time)->format('H:i:s') : '08:30:00');
-        $shiftEndStr = $employee->custom_end_time
-            ?: ($shift ? \Carbon\Carbon::parse($shift->end_time)->format('H:i:s') : '18:00:00');
-
-        // Calculate standard shift hours dynamically from start and end time (default to 9 for 09:00 to 18:00)
-        $standardShiftHours = 9.0;
-        if ($employee->custom_start_time || $employee->custom_end_time) {
-            try {
-                $startC = \Carbon\Carbon::parse($shiftStartStr);
-                $endC = \Carbon\Carbon::parse($shiftEndStr);
-                $diff = round($endC->diffInMinutes($startC) / 60, 2);
-                if ($diff > 0) {
-                    $standardShiftHours = $diff;
-                }
-            } catch (\Exception $e) {
-                $standardShiftHours = 9.0;
-            }
-        } elseif ($shift && floatval($shift->total_hours) > 0) {
-            $standardShiftHours = floatval($shift->total_hours);
-        } elseif ($shiftStartStr && $shiftEndStr) {
-            try {
-                $startC = \Carbon\Carbon::parse($shiftStartStr);
-                $endC = \Carbon\Carbon::parse($shiftEndStr);
-                $diff = round($endC->diffInMinutes($startC) / 60, 2);
-                if ($diff > 0) {
-                    $standardShiftHours = $diff;
-                }
-            } catch (\Exception $e) {
-                $standardShiftHours = 9.0;
-            }
-        }
+        $refDate = (strlen($payroll->month ?? '') === 7) ? ($payroll->month . '-01') : \Carbon\Carbon::today()->format('Y-m-d');
+        $baseWindow = $this->metrics()->resolveShiftWindow($employee, $refDate, $shift);
+        $standardShiftHours = $baseWindow['standard_hours'] > 0 ? $baseWindow['standard_hours'] : 9.0;
 
         if ($payroll->payroll_type === 'daily') {
             $perDayRate = floatval($payroll->basic_salary);
@@ -1769,14 +1717,12 @@ class PayrollController extends Controller
 
             if ($timeOut) {
                 $dateYmd = \Carbon\Carbon::parse($att->date)->format('Y-m-d');
-                $shiftEndHis = \Carbon\Carbon::parse($shiftEndStr)->format('H:i:s');
-                $checkOutHis = \Carbon\Carbon::parse($timeOut)->format('H:i:s');
-
-                $shiftEndDt = \Carbon\Carbon::parse($dateYmd . ' ' . $shiftEndHis);
-                $checkOutDt = \Carbon\Carbon::parse($dateYmd . ' ' . $checkOutHis);
+                $eval = $this->metrics()->evaluateTimings($employee, $dateYmd, $timeIn, $timeOut, $shift);
+                $shiftEndDt = $eval['window']['shift_end'];
+                $checkOutDt = $eval['check_out_dt'];
 
                 // Overtime only begins after duty off time (shift end) and must meet minOtMinutes threshold
-                if ($checkOutDt->gt($shiftEndDt)) {
+                if ($checkOutDt && $checkOutDt->gt($shiftEndDt)) {
                     $extraMinutes = $checkOutDt->diffInMinutes($shiftEndDt);
                     if ($extraMinutes >= $minOtMinutes) {
                         $dailyOt = round($extraMinutes / 60, 2);

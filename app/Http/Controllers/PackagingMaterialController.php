@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\HandlesMaterialStockAdjustment;
 use App\Models\PackagingMaterial;
 use App\Models\Hr\Department;
 use App\Models\Unit;
@@ -10,6 +11,7 @@ use Illuminate\Support\Facades\Validator;
 
 class PackagingMaterialController extends Controller
 {
+    use HandlesMaterialStockAdjustment;
     /**
      * Display a listing of the packaging materials.
      */
@@ -93,5 +95,21 @@ class PackagingMaterialController extends Controller
         } else {
             return response()->json(['error' => 'Packaging Material Not Found']);
         }
+    }
+
+    /**
+     * Manual stock IN / OUT / SET adjustment for a packaging material.
+     */
+    public function adjustStock(Request $request)
+    {
+        return $this->handleAdjustStock($request, 'packaging');
+    }
+
+    /**
+     * Recent stock movement history for a packaging material.
+     */
+    public function stockHistory($id)
+    {
+        return $this->handleStockHistory('packaging', (int) $id);
     }
 }

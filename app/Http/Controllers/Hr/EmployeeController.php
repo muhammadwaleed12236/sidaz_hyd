@@ -354,125 +354,29 @@ class EmployeeController extends Controller
 
         $employee->load(['department', 'designation', 'shift', 'salaryStructure']);
 
-        // Attendance records for the month
-        $attendances = \App\Models\Hr\Attendance::where('employee_id', $employee->id)
-            ->whereBetween('date', [$startDate->format('Y-m-d'), $endDate->format('Y-m-d')])
-            ->get()
-            ->keyBy(function($item) {
-                return \Carbon\Carbon::parse($item->date)->format('Y-m-d');
-            });
+        $periodSummary = app(\App\Services\AttendanceMetricsService::class)->buildPeriodSummary(
+            $employee,
+            $startDate,
+            $endDate,
+            $today
+        );
 
-        // Leaves for the month
-        $leaves = \App\Models\Hr\Leave::where('employee_id', $employee->id)
-            ->where('status', 'approved')
-            ->whereDate('start_date', '<=', $endDate->format('Y-m-d'))
-            ->whereDate('end_date', '>=', $startDate->format('Y-m-d'))
-            ->get();
-
-        // Holidays for the month
-        $holidays = \App\Models\Hr\Holiday::whereBetween('date', [$startDate->format('Y-m-d'), $endDate->format('Y-m-d')])
-            ->get()
-            ->keyBy(function($item) {
-                return \Carbon\Carbon::parse($item->date)->format('Y-m-d');
-            });
-
-        // Weekly off days
-        $weeklyOffDays = $employee->weekly_off_days ?? ($employee->shift->weekly_off_days ?? ['Sunday']);
-
-        // Build daily timeline
-        $dailyRecords = [];
-        $presentCount = 0;
-        $lateCount = 0;
-        $absentCount = 0;
-        $leaveCount = 0;
-        $holidayCount = 0;
-        $offDayCount = 0;
-        $totalWorkingHours = 0;
-        $totalLateMinutes = 0;
-
-        $currentDate = $startDate->copy();
-        while ($currentDate->lte($endDate)) {
-            $dateFormatted = $currentDate->format('Y-m-d');
-            $dayName = $currentDate->format('l');
-            $isPastOrToday = $currentDate->lte($today);
-
-            $att = $attendances[$dateFormatted] ?? null;
-            $holiday = $holidays[$dateFormatted] ?? null;
-            $leave = $leaves->first(function($l) use ($dateFormatted) {
-                return $dateFormatted >= \Carbon\Carbon::parse($l->start_date)->format('Y-m-d') &&
-                       $dateFormatted <= \Carbon\Carbon::parse($l->end_date)->format('Y-m-d');
-            });
-
-            $status = 'upcoming';
-            $statusBadge = 'secondary';
-            $clockIn = '-';
-            $clockOut = '-';
-            $hours = 0;
-            $lateMins = 0;
-            $notes = '';
-
-            if ($att) {
-                $clockIn = $att->check_in_time ? \Carbon\Carbon::parse($att->check_in_time)->format('h:i A') : ($att->clock_in ?? '-');
-                $clockOut = $att->check_out_time ? \Carbon\Carbon::parse($att->check_out_time)->format('h:i A') : ($att->clock_out ?? '-');
-                $hours = (float)($att->total_hours ?? 0);
-                $lateMins = (int)($att->late_minutes ?? 0);
-                $notes = $att->check_in_location ?? '';
-
-                if ($att->status == 'late' || ($att->status == 'present' && $att->is_late)) {
-                    $status = 'late';
-                    $statusBadge = 'warning';
-                    $lateCount++;
-                    $totalLateMinutes += $lateMins;
-                    $totalWorkingHours += $hours;
-                } elseif ($att->status == 'present') {
-                    $status = 'present';
-                    $statusBadge = 'success';
-                    $presentCount++;
-                    $totalWorkingHours += $hours;
-                } elseif ($att->status == 'leave') {
-                    $status = 'leave';
-                    $statusBadge = 'info';
-                    $leaveCount++;
-                } else {
-                    $status = 'absent';
-                    $statusBadge = 'danger';
-                    if ($isPastOrToday) $absentCount++;
-                }
-            } elseif ($leave) {
-                $status = 'leave (' . $leave->leave_type . ')';
-                $statusBadge = 'info';
-                $notes = $leave->reason ?? 'Approved Leave';
-                if ($isPastOrToday) $leaveCount++;
-            } elseif ($holiday) {
-                $status = 'holiday';
-                $statusBadge = 'primary';
-                $notes = $holiday->name;
-                if ($isPastOrToday) $holidayCount++;
-            } elseif (in_array($dayName, $weeklyOffDays)) {
-                $status = 'off-day';
-                $statusBadge = 'dark';
-                $notes = 'Weekly Off (' . $dayName . ')';
-                if ($isPastOrToday) $offDayCount++;
-            } elseif ($isPastOrToday) {
-                $status = 'absent';
-                $statusBadge = 'danger';
-                $absentCount++;
-            }
-
-            $dailyRecords[] = [
-                'date' => $currentDate->format('d/m/Y'),
-                'day' => $dayName,
-                'status' => ucfirst($status),
-                'status_badge' => $statusBadge,
-                'clock_in' => $clockIn,
-                'clock_out' => $clockOut,
-                'hours' => $hours,
-                'late_mins' => $lateMins,
-                'notes' => $notes,
+        $dailyRecords = collect($periodSummary['daily_records'])->map(function ($row) {
+            return [
+                'date' => $row['date'],
+                'date_ymd' => $row['date_ymd'],
+                'day' => $row['day'],
+                'status' => $row['status_label'],
+                'status_badge' => $row['status_badge'],
+                'clock_in' => $row['clock_in'],
+                'clock_out' => $row['clock_out'],
+                'hours' => $row['hours'],
+                'late_mins' => $row['late_mins'],
+                'missing_check_in' => $row['missing_check_in'],
+                'missing_check_out' => $row['missing_check_out'],
+                'notes' => $row['notes'],
             ];
-
-            $currentDate->addDay();
-        }
+        })->values()->all();
 
         // Fetch Payroll record for this month if available
         $payroll = \App\Models\Hr\Payroll::where('employee_id', $employee->id)
@@ -484,14 +388,18 @@ class EmployeeController extends Controller
             'month_name' => $startDate->format('F Y'),
             'month_code' => $monthStr,
             'total_days' => $startDate->daysInMonth,
-            'present' => $presentCount,
-            'late' => $lateCount,
-            'absent' => $absentCount,
-            'leave' => $leaveCount,
-            'holiday' => $holidayCount,
-            'off_day' => $offDayCount,
-            'total_hours' => round($totalWorkingHours, 2),
-            'total_late_minutes' => $totalLateMinutes,
+            'working_days' => $periodSummary['working_days'],
+            'present' => $periodSummary['present_on_time'],
+            'late' => $periodSummary['late'],
+            'absent' => $periodSummary['total_absent'],
+            'absent_recorded' => $periodSummary['absent_recorded'],
+            'absent_unrecorded' => $periodSummary['absent_unrecorded'],
+            'leave' => $periodSummary['leave'],
+            'holiday' => $periodSummary['holiday'],
+            'off_day' => $periodSummary['off_day'],
+            'missing_punches' => $periodSummary['missing_punch_days'],
+            'total_hours' => $periodSummary['total_hours'],
+            'total_late_minutes' => $periodSummary['late_minutes_total'],
         ];
 
         return response()->json([

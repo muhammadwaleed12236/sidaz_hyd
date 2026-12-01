@@ -11,10 +11,12 @@ use Carbon\Carbon;
 class BiometricSyncService
 {
     protected BiometricDeviceService $deviceService;
+    protected AttendanceMetricsService $metrics;
 
-    public function __construct(BiometricDeviceService $deviceService)
+    public function __construct(BiometricDeviceService $deviceService, ?AttendanceMetricsService $metrics = null)
     {
         $this->deviceService = $deviceService;
+        $this->metrics = $metrics ?? app(AttendanceMetricsService::class);
     }
 
     /**
@@ -182,7 +184,7 @@ class BiometricSyncService
     }
 
     /**
-     * Pull attendance logs from device and create attendance records
+     * Pull attendance logs from device and create/merge attendance records
      */
     public function pullAttendanceFromDevice(BiometricDevice $device): array
     {
@@ -199,6 +201,29 @@ class BiometricSyncService
             ];
         }
 
+        $pullStats = $this->deviceService->getLastPullStats();
+        $result = $this->processAttendanceLogs($logs, $device);
+
+        // Update device last sync time
+        $device->last_sync_at = now();
+        $device->save();
+
+        $streamNote = '';
+        if (! empty($pullStats['expected']) && empty($pullStats['complete'])) {
+            $streamNote = " (Warning: partial UDP stream {$pullStats['received']}/{$pullStats['expected']} bytes — click Pull again if needed)";
+        }
+
+        $result['message'] .= $streamNote;
+
+        return $result;
+    }
+
+    /**
+     * Process normalized punch logs into hr_attendances while respecting Manual (HR) overrides,
+     * single evening check-out punches, and overnight shifts.
+     */
+    public function processAttendanceLogs(array $logs, ?BiometricDevice $device = null): array
+    {
         if (empty($logs)) {
             return [
                 'success' => true,
@@ -210,7 +235,7 @@ class BiometricSyncService
             ];
         }
 
-        // Sort logs by timestamp to ensure we process them in order
+        // Sort logs chronologically so first punch vs later punch pairing is deterministic
         usort($logs, function ($a, $b) {
             return strtotime($a['timestamp']) <=> strtotime($b['timestamp']);
         });
@@ -233,20 +258,23 @@ class BiometricSyncService
                 return false;
             }
         });
-        $logsToProcess = !empty($recentLogs) ? $recentLogs : $logs;
+        $logsToProcess = ! empty($recentLogs) ? array_values($recentLogs) : $logs;
 
-        // 3. Preload all relevant attendance records in memory to eliminate N+1 queries
+        // 3. Preload all relevant attendance records (including 1 day prior for night-shift check-outs)
         $employeeIds = $employeesByDeviceUserId->pluck('id')->toArray();
-        $minDateStr = !empty($logsToProcess) ? Carbon::parse(reset($logsToProcess)['timestamp'])->toDateString() : $cutoffDate->toDateString();
-        
+        $minDateStr = ! empty($logsToProcess)
+            ? Carbon::parse($logsToProcess[0]['timestamp'])->subDay()->toDateString()
+            : $cutoffDate->copy()->subDay()->toDateString();
+
         $existingAttendances = Attendance::whereIn('employee_id', $employeeIds)
             ->where('date', '>=', $minDateStr)
             ->get()
-            ->keyBy(fn ($a) => $a->employee_id . '_' . $a->date);
+            ->keyBy(fn ($a) => $a->employee_id . '_' . Carbon::parse($a->date)->format('Y-m-d'));
 
         $created = 0;
         $skipped = 0;
         $duplicates = 0;
+        $lastLogDate = null;
 
         foreach ($logsToProcess as $log) {
             $deviceUserId = (string) ($log['id'] ?? '');
@@ -274,12 +302,47 @@ class BiometricSyncService
                 $employee->save();
             }
 
-            // Parse timestamp
             $timestamp = Carbon::parse($log['timestamp']);
             $date = $timestamp->toDateString();
-            $attKey = $employee->id . '_' . $date;
+            $lastLogDate = $date;
 
-            // Find or initialize attendance from memory cache
+            // Night-shift check-out pairing: early morning punch belongs to previous day's open night shift
+            $shiftWindow = $this->metrics->resolveShiftWindow($employee, $date, $defaultShift);
+            if ($shiftWindow['is_night_shift'] && $timestamp->hour < 12) {
+                $prevDate = $timestamp->copy()->subDay()->toDateString();
+                $prevKey = $employee->id . '_' . $prevDate;
+                $prevAtt = $existingAttendances[$prevKey] ?? null;
+
+                if ($prevAtt && $prevAtt->check_in_time && $prevAtt->status !== 'leave') {
+                    $prevIn = $this->metrics->parseAttendanceDateTime($prevDate, $prevAtt->check_in_time);
+                    if ($prevIn && $prevIn->diffInMinutes($timestamp) >= $gap) {
+                        if ($prevAtt->check_out_location === 'Manual (HR)' && ! empty($prevAtt->check_out_time)) {
+                            $duplicates++;
+                            continue;
+                        }
+                        $prevOut = $this->metrics->parseAttendanceDateTime($prevDate, $prevAtt->check_out_time);
+                        if ($prevOut && $prevOut->lt($prevIn)) {
+                            $prevOut->addDay();
+                        }
+                        if (! $prevOut || $timestamp->gt($prevOut)) {
+                            $eval = $this->metrics->evaluateTimings($employee, $prevDate, $prevAtt->check_in_time, $timestamp->toDateTimeString(), $defaultShift);
+                            $prevAtt->check_out_time = $timestamp->toDateTimeString();
+                            $prevAtt->clock_out = $timestamp->format('H:i');
+                            $prevAtt->check_out_location = 'Biometric Device';
+                            $prevAtt->is_early_leave = $eval['is_early_leave'];
+                            $prevAtt->early_leave_minutes = $eval['early_leave_minutes'];
+                            $prevAtt->total_hours = $eval['total_hours'];
+                            $prevAtt->save();
+                            $created++;
+                            continue;
+                        }
+                        $duplicates++;
+                        continue;
+                    }
+                }
+            }
+
+            $attKey = $employee->id . '_' . $date;
             if (isset($existingAttendances[$attKey])) {
                 $attendance = $existingAttendances[$attKey];
             } else {
@@ -292,103 +355,120 @@ class BiometricSyncService
                 $existingAttendances[$attKey] = $attendance;
             }
 
-            if (! $attendance->check_in_time) {
-                // No check-in yet - this is the first punch (Check-In)
-                $shift = $employee->shift ?? $defaultShift;
-                $isLate = false;
-                $lateMinutes = 0;
+            // Never override approved/manual leave records
+            if ($attendance->status === 'leave') {
+                $duplicates++;
+                continue;
+            }
 
-                if ($shift) {
-                    $timeStr = null;
-
-                    if ($employee->custom_start_time) {
-                        $timeStr = $employee->custom_start_time;
-                    } elseif ($shift->start_time) {
-                        $timeStr = \Carbon\Carbon::parse($shift->start_time)->format('H:i:s');
-                    }
-
-                    if ($timeStr) {
-                        $shiftStart = Carbon::parse($attendance->date.' '.$timeStr);
-                        $lateThreshold = $shiftStart->copy()->addMinutes($shift->grace_minutes ?? 0);
-
-                        if ($timestamp->gt($lateThreshold)) {
-                            $isLate = true;
-                            // Cap late minutes to shift duration / max 720 minutes
-                            $lateMinutes = min(720, (int) $shiftStart->diffInMinutes($timestamp));
-                        }
-
-                        if ($timestamp->lt($shiftStart)) {
-                            $attendance->is_early_in = true;
-                            $attendance->early_in_minutes = min(720, (int) $timestamp->diffInMinutes($shiftStart));
-                        }
-                    }
+            // Case 1: Record has neither check-in nor check-out yet
+            if (! $attendance->check_in_time && ! $attendance->check_out_time) {
+                if ($this->metrics->isSinglePunchCheckOutOnly($employee, $date, $timestamp, $defaultShift)) {
+                    // Late evening punch with missed morning check-in -> record as check-out, not fake late check-in
+                    $eval = $this->metrics->evaluateTimings($employee, $date, null, $timestamp->toDateTimeString(), $defaultShift);
+                    $attendance->check_out_time = $timestamp->toDateTimeString();
+                    $attendance->clock_out = $timestamp->format('H:i');
+                    $attendance->check_out_location = 'Biometric Device';
+                    $attendance->status = 'present';
+                    $attendance->is_late = false;
+                    $attendance->late_minutes = 0;
+                    $attendance->is_early_leave = $eval['is_early_leave'];
+                    $attendance->early_leave_minutes = $eval['early_leave_minutes'];
+                    $attendance->notes = 'Biometric Check-Out only (Missing Check-In)';
+                    $attendance->save();
+                    $created++;
+                    continue;
                 }
 
-                $attendance->is_late = $isLate;
-                $attendance->late_minutes = $lateMinutes;
-                $attendance->status = $isLate ? 'late' : 'present';
+                $eval = $this->metrics->evaluateTimings($employee, $date, $timestamp->toDateTimeString(), null, $defaultShift);
+                $attendance->is_late = $eval['is_late'];
+                $attendance->late_minutes = $eval['late_minutes'];
+                $attendance->is_early_in = $eval['is_early_in'];
+                $attendance->early_in_minutes = $eval['early_in_minutes'];
+                $attendance->status = $eval['is_late'] ? 'late' : 'present';
                 $attendance->check_in_time = $timestamp->toDateTimeString();
+                $attendance->clock_in = $timestamp->format('H:i');
                 $attendance->check_in_location = 'Biometric Device';
                 $attendance->save();
                 $created++;
-            } else {
-                // Existing attendance record
-                $shift = $employee->shift ?? $defaultShift;
-                $checkInTime = $this->getAttendanceDateTime($attendance->date, $attendance->check_in_time);
+                continue;
+            }
 
-                // Quick duplicate check: Punch is before or at check-in time
-                if ($checkInTime && $timestamp->lte($checkInTime)) {
-                    $duplicates++;
-                    continue;
-                }
+            // Case 2: Record has a biometric check-out only (morning check-in was missed)
+            if (! $attendance->check_in_time && $attendance->check_out_time) {
+                $existingOut = $this->metrics->parseAttendanceDateTime($date, $attendance->check_out_time);
 
-                // Quick duplicate check: Punch is within the configured punch gap
-                $minutesSinceCheckIn = $checkInTime ? $checkInTime->diffInMinutes($timestamp) : 999;
-                if ($minutesSinceCheckIn < $gap) {
-                    $duplicates++;
-                    continue;
-                }
-
-                // Check-out logic
-                $checkOutTime = $this->getAttendanceDateTime($attendance->date, $attendance->check_out_time);
-
-                // Quick duplicate check: Punch is before or at existing check-out time
-                if ($checkOutTime && $timestamp->lte($checkOutTime)) {
-                    $duplicates++;
-                    continue;
-                }
-
-                if (! $checkOutTime || $timestamp->gt($checkOutTime)) {
-                    $attendance->check_out_time = $timestamp->toDateTimeString();
-                    $attendance->check_out_location = 'Biometric Device';
-
-                    // Calculate Early Leave
-                    if ($shift) {
-                        $endTimeStr = $employee->custom_end_time ?: ($shift->end_time ? \Carbon\Carbon::parse($shift->end_time)->format('H:i:s') : null);
-                        if ($endTimeStr) {
-                            $shiftEnd = Carbon::parse($attendance->date.' '.$endTimeStr);
-                            if ($timestamp->lt($shiftEnd)) {
-                                $attendance->is_early_leave = true;
-                                $attendance->early_leave_minutes = min(720, (int) $timestamp->diffInMinutes($shiftEnd));
-                            } else {
-                                $attendance->is_early_leave = false;
-                                $attendance->early_leave_minutes = 0;
-                            }
-                        }
-                    }
-
-                    $this->calculateTotalHours($attendance);
+                if ($existingOut && $timestamp->lt($existingOut) && $timestamp->diffInMinutes($existingOut) >= $gap) {
+                    $eval = $this->metrics->evaluateTimings($employee, $date, $timestamp->toDateTimeString(), $existingOut->toDateTimeString(), $defaultShift);
+                    $attendance->check_in_time = $timestamp->toDateTimeString();
+                    $attendance->clock_in = $timestamp->format('H:i');
+                    $attendance->check_in_location = 'Biometric Device';
+                    $this->applyFullEvaluation($attendance, $eval);
+                    $this->clearMissingCheckInNote($attendance);
                     $attendance->save();
                     $created++;
+                    continue;
                 }
+
+                if ($existingOut && $timestamp->gt($existingOut) && $existingOut->diffInMinutes($timestamp) >= $gap
+                    && $attendance->check_out_location !== 'Manual (HR)') {
+                    // Two punches arrived in the evening window -> earlier was check-in, newer is check-out
+                    $eval = $this->metrics->evaluateTimings($employee, $date, $existingOut->toDateTimeString(), $timestamp->toDateTimeString(), $defaultShift);
+                    $attendance->check_in_time = $existingOut->toDateTimeString();
+                    $attendance->clock_in = $existingOut->format('H:i');
+                    $attendance->check_in_location = $attendance->check_out_location ?: 'Biometric Device';
+                    $attendance->check_out_time = $timestamp->toDateTimeString();
+                    $attendance->clock_out = $timestamp->format('H:i');
+                    $attendance->check_out_location = 'Biometric Device';
+                    $this->applyFullEvaluation($attendance, $eval);
+                    $this->clearMissingCheckInNote($attendance);
+                    $attendance->save();
+                    $created++;
+                    continue;
+                }
+
+                $duplicates++;
+                continue;
             }
+
+            // Case 3: Check-in already exists (Manual HR or Biometric) -> safely attach/update Biometric Check-Out
+            $checkInTime = $this->metrics->parseAttendanceDateTime($date, $attendance->check_in_time);
+
+            if ($checkInTime && ($timestamp->lte($checkInTime) || $checkInTime->diffInMinutes($timestamp) < $gap)) {
+                $duplicates++;
+                continue;
+            }
+
+            // Respect Manual (HR) check-out override
+            if ($attendance->check_out_location === 'Manual (HR)' && ! empty($attendance->check_out_time)) {
+                $duplicates++;
+                continue;
+            }
+
+            $checkOutTime = $this->metrics->parseAttendanceDateTime($date, $attendance->check_out_time);
+            if ($checkOutTime && $checkInTime && $checkOutTime->lt($checkInTime)) {
+                $checkOutTime->addDay();
+            }
+
+            if ($checkOutTime && $timestamp->lte($checkOutTime)) {
+                $duplicates++;
+                continue;
+            }
+
+            $eval = $this->metrics->evaluateTimings($employee, $date, $attendance->check_in_time, $timestamp->toDateTimeString(), $defaultShift);
+            $attendance->check_out_time = $timestamp->toDateTimeString();
+            $attendance->clock_out = $timestamp->format('H:i');
+            $attendance->check_out_location = 'Biometric Device';
+            $attendance->is_early_leave = $eval['is_early_leave'];
+            $attendance->early_leave_minutes = $eval['early_leave_minutes'];
+            $attendance->total_hours = $eval['total_hours'];
+            $this->clearMissingCheckInNote($attendance);
+            $attendance->save();
+            $created++;
         }
 
-        \Log::info("Biometric pull completed for {$device->name}: Created {$created}, Duplicates {$duplicates}, Skipped {$skipped}.");
-
-        // Update device last sync time
-        $device->last_sync_at = now();
-        $device->save();
+        $devName = $device ? $device->name : 'Manual Log Batch';
+        \Log::info("Biometric pull completed for {$devName}: Created/Updated {$created}, Duplicates {$duplicates}, Skipped {$skipped}.");
 
         return [
             'success' => true,
@@ -396,9 +476,28 @@ class BiometricSyncService
             'skipped' => $skipped,
             'duplicates' => $duplicates,
             'failed' => 0,
-            'last_log_date' => $lastLogDate ?? null,
-            'message' => "Processed attendance. Synced: {$created}, Skipped (no employee): {$skipped}, Duplicates ignored: {$duplicates}" . (isset($lastLogDate) ? ". Latest Date: $lastLogDate" : ""),
+            'last_log_date' => $lastLogDate,
+            'message' => "Processed attendance. Synced: {$created}, Skipped (no employee): {$skipped}, Duplicates ignored: {$duplicates}" . ($lastLogDate ? ". Latest Date: $lastLogDate" : ''),
         ];
+    }
+
+    private function applyFullEvaluation(Attendance $attendance, array $eval): void
+    {
+        $attendance->is_late = $eval['is_late'];
+        $attendance->late_minutes = $eval['late_minutes'];
+        $attendance->is_early_in = $eval['is_early_in'];
+        $attendance->early_in_minutes = $eval['early_in_minutes'];
+        $attendance->is_early_leave = $eval['is_early_leave'];
+        $attendance->early_leave_minutes = $eval['early_leave_minutes'];
+        $attendance->total_hours = $eval['total_hours'];
+        $attendance->status = $eval['is_late'] ? 'late' : 'present';
+    }
+
+    private function clearMissingCheckInNote(Attendance $attendance): void
+    {
+        if ($attendance->notes === 'Biometric Check-Out only (Missing Check-In)') {
+            $attendance->notes = null;
+        }
     }
 
     /**

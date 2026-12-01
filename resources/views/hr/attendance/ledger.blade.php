@@ -194,6 +194,9 @@
                         <div class="kpi-box">
                             <div class="kpi-title">TOTAL LOGS</div>
                             <div class="kpi-value text-dark">{{ number_format($summary['total_logs']) }}</div>
+                            @if(($summary['missing_punches'] ?? 0) > 0)
+                                <div class="small text-danger" style="font-size: 0.72rem;">({{ number_format($summary['missing_punches']) }} Missing Punch)</div>
+                            @endif
                         </div>
                     </div>
                     <div class="col-6 col-md-2">
@@ -214,6 +217,9 @@
                         <div class="kpi-box border-danger">
                             <div class="kpi-title text-danger"><i class="fa fa-times-circle me-1"></i> ABSENT</div>
                             <div class="kpi-value text-danger">{{ number_format($summary['absent']) }}</div>
+                            @if(($summary['absent_unrecorded'] ?? 0) > 0)
+                                <div class="small text-muted" style="font-size: 0.72rem;">({{ number_format($summary['absent_unrecorded']) }} Unmarked)</div>
+                            @endif
                         </div>
                     </div>
                     <div class="col-6 col-md-2">
@@ -287,6 +293,12 @@
                                             </td>
                                             <td class="text-center">
                                                 <span class="badge px-3 py-1 status-badge-absent">{{ $empSum->absent }} Days</span>
+                                                @if(($empSum->absent_unrecorded ?? 0) > 0)
+                                                    <div class="small text-muted" style="font-size: 0.7rem;">({{ $empSum->absent_unrecorded }} unmarked)</div>
+                                                @endif
+                                                @if(($empSum->missing_punch_days ?? 0) > 0)
+                                                    <div class="small text-danger fw-semibold" style="font-size: 0.7rem;">{{ $empSum->missing_punch_days }} missing punch</div>
+                                                @endif
                                             </td>
                                             <td class="text-center">
                                                 <span class="badge px-3 py-1 status-badge-leave">{{ $empSum->leave }} Days</span>
@@ -318,9 +330,13 @@
                     <div class="px-4 py-3 bg-white border-bottom d-flex align-items-center justify-content-between">
                         <div class="fw-bold text-dark">
                             <i class="fa fa-list me-2 text-primary"></i> 
-                            {{ $selectedEmployeeModel ? ($selectedEmployeeModel->full_name . " - Movement Log Details") : "All Attendance Movement Ledger Logs" }}
+                            {{ $selectedEmployeeModel ? ($selectedEmployeeModel->full_name . " - Reconciled Daily Timeline") : "All Attendance Movement Ledger Logs" }}
                         </div>
-                        <div class="text-muted small">Showing {{ $attendances->firstItem() ?? 0 }} - {{ $attendances->lastItem() ?? 0 }} of {{ $attendances->total() }} entries</div>
+                        @if($selectedEmployeeModel && isset($dailyTimeline))
+                            <div class="text-muted small">Showing {{ $dailyTimeline->count() }} calendar days ({{ \Carbon\Carbon::parse($startDate)->format('d M Y') }} – {{ \Carbon\Carbon::parse($endDate)->format('d M Y') }})</div>
+                        @else
+                            <div class="text-muted small">Showing {{ $attendances->firstItem() ?? 0 }} - {{ $attendances->lastItem() ?? 0 }} of {{ $attendances->total() }} entries</div>
+                        @endif
                     </div>
                     <div class="table-responsive">
                         <table class="table table-hover table-striped align-middle mb-0" style="font-size: 0.88rem;">
@@ -330,121 +346,258 @@
                                     <th style="width: 110px;">Date & Day</th>
                                     <th>Employee</th>
                                     <th>Department & Shift</th>
-                                    <th style="width: 100px;">Status</th>
+                                    <th style="width: 120px;">Status</th>
                                     <th style="width: 120px;" class="text-success"><i class="fa fa-sign-in-alt me-1"></i> Check In</th>
                                     <th style="width: 120px;" class="text-danger"><i class="fa fa-sign-out-alt me-1"></i> Check Out</th>
                                     <th style="width: 100px;">Hours</th>
-                                    <th style="width: 120px;">Late / Early</th>
+                                    <th style="width: 130px;">Late / Early</th>
                                     <th>Location / Notes</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                @forelse ($attendances as $index => $att)
-                                    @php
-                                        $emp = $att->employee;
-                                        $dateObj = \Carbon\Carbon::parse($att->date);
-                                        $isLate = $att->is_late || $att->status == 'late';
-                                        
-                                        $badgeClass = match($att->status) {
-                                            'present' => $isLate ? 'status-badge-late' : 'status-badge-present',
-                                            'late' => 'status-badge-late',
-                                            'absent' => 'status-badge-absent',
-                                            'leave' => 'status-badge-leave',
-                                            default => 'status-badge-present'
-                                        };
-                                        $statusLabel = $isLate ? 'Late' : ucfirst($att->status);
-                                    @endphp
-                                    <tr>
-                                        <td class="text-center text-muted fw-bold">{{ $attendances->firstItem() + $index }}</td>
-                                        <td>
-                                            <div class="fw-bold text-dark">{{ $dateObj->format('d/m/Y') }}</div>
-                                            <div class="small text-muted">{{ $dateObj->format('l') }}</div>
-                                        </td>
-                                        <td>
-                                            @if($emp)
-                                                <a href="{{ route('hr.attendance.ledger', array_merge(request()->query(), ['employee_id' => $emp->id])) }}" class="fw-bold text-dark text-decoration-none">
-                                                    {{ $emp->full_name }}
-                                                </a>
-                                                <div class="small text-muted">ID: #{{ $emp->id }} • {{ $emp->designation->name ?? 'N/A' }}</div>
-                                            @else
-                                                <span class="text-muted">N/A</span>
-                                            @endif
-                                        </td>
-                                        <td>
-                                            <div class="small fw-semibold text-dark">{{ $emp->department->name ?? 'N/A' }}</div>
-                                            <div class="small text-muted"><i class="fa fa-clock me-1"></i>{{ $emp->shift->name ?? 'Default' }}</div>
-                                        </td>
-                                        <td>
-                                            <span class="badge px-3 py-1 rounded-pill {{ $badgeClass }}">
-                                                {{ $statusLabel }}
-                                            </span>
-                                        </td>
-                                        <td>
-                                            @if($att->check_in_time)
-                                                <span class="fw-bold text-success"><i class="fa fa-sign-in-alt me-1"></i>{{ \Carbon\Carbon::parse($att->check_in_time)->format('h:i A') }}</span>
-                                            @elseif($att->clock_in)
-                                                <span class="fw-bold text-success">{{ \Carbon\Carbon::parse($att->clock_in)->format('h:i A') }}</span>
-                                            @else
-                                                <span class="text-muted">-</span>
-                                            @endif
-                                        </td>
-                                        <td>
-                                            @if($att->check_out_time)
-                                                <span class="fw-bold text-danger"><i class="fa fa-sign-out-alt me-1"></i>{{ \Carbon\Carbon::parse($att->check_out_time)->format('h:i A') }}</span>
-                                            @elseif($att->clock_out)
-                                                <span class="fw-bold text-danger">{{ \Carbon\Carbon::parse($att->clock_out)->format('h:i A') }}</span>
-                                            @else
-                                                <span class="text-muted">-</span>
-                                            @endif
-                                        </td>
-                                        <td class="fw-bold text-dark">
-                                            @php
-                                                $ledgerShiftEnd = $emp ? ($emp->custom_end_time ?: ($emp->shift && $emp->shift->end_time ? \Carbon\Carbon::parse($emp->shift->end_time)->format('H:i:s') : '18:00:00')) : '18:00:00';
-                                                $ledgerOtMins = 0;
-                                                if ($att->check_out_time && $ledgerShiftEnd) {
-                                                    $cOutHis = \Carbon\Carbon::parse($att->check_out_time)->format('H:i:s');
-                                                    $cOutDt = \Carbon\Carbon::parse($att->date . ' ' . $cOutHis);
-                                                    $sEndDt = \Carbon\Carbon::parse($att->date . ' ' . $ledgerShiftEnd);
-                                                    if ($cOutDt->gt($sEndDt)) {
-                                                        $ledgerOtMins = $cOutDt->diffInMinutes($sEndDt);
-                                                    }
+                                @if($selectedEmployeeModel && isset($dailyTimeline))
+                                    @forelse ($dailyTimeline as $index => $row)
+                                        @php
+                                            $att = $row['attendance'] ?? null;
+                                            $stLower = strtolower($row['status']);
+                                            $badgeClass = match(true) {
+                                                $stLower === 'present' => 'status-badge-present',
+                                                $stLower === 'late' => 'status-badge-late',
+                                                $stLower === 'absent' => 'status-badge-absent',
+                                                str_starts_with($stLower, 'leave') => 'status-badge-leave',
+                                                $stLower === 'holiday' => 'bg-primary text-white',
+                                                $stLower === 'off-day' => 'bg-dark text-white',
+                                                default => 'bg-secondary text-white',
+                                            };
+                                            $displayLabel = ($stLower === 'absent' && !$att) ? 'Absent (Unmarked)' : ($stLower === 'off-day' ? 'Weekly Off' : $row['status_label']);
+                                            $ledgerShiftStart = $selectedEmployeeModel->getStartTime();
+                                            $ledgerShiftEnd = $selectedEmployeeModel->getEndTime();
+                                            $ledgerOtMins = 0;
+                                            if ($att && $att->check_out_time && $ledgerShiftEnd) {
+                                                $sStartDt = \Carbon\Carbon::parse($row['date_ymd'] . ' ' . \Carbon\Carbon::parse($ledgerShiftStart)->format('H:i:s'));
+                                                $sEndDt = \Carbon\Carbon::parse($row['date_ymd'] . ' ' . \Carbon\Carbon::parse($ledgerShiftEnd)->format('H:i:s'));
+                                                if ($sEndDt->lte($sStartDt)) {
+                                                    $sEndDt->addDay();
                                                 }
-                                            @endphp
-                                            {{ $att->total_hours > 0 ? number_format($att->total_hours, 2) . ' hrs' : '-' }}
-                                            @if ($ledgerOtMins > 0)
-                                                <span class="badge bg-success d-block mt-1" style="font-size: 0.72rem;">
-                                                    <i class="fa fa-business-time me-1"></i>OT {{ formatMinsToHours($ledgerOtMins) }}
+                                                $cOutDt = \Carbon\Carbon::parse($row['date_ymd'] . ' ' . \Carbon\Carbon::parse($att->check_out_time)->format('H:i:s'));
+                                                if ($att->check_in_time) {
+                                                    $cInDt = \Carbon\Carbon::parse($row['date_ymd'] . ' ' . \Carbon\Carbon::parse($att->check_in_time)->format('H:i:s'));
+                                                    if ($cOutDt->lte($cInDt)) {
+                                                        $cOutDt->addDay();
+                                                    }
+                                                } elseif ($sEndDt->gt(\Carbon\Carbon::parse($row['date_ymd'] . ' 23:59:59')) && $cOutDt->lte($sStartDt)) {
+                                                    $cOutDt->addDay();
+                                                }
+                                                if ($cOutDt->gt($sEndDt)) {
+                                                    $ledgerOtMins = $cOutDt->diffInMinutes($sEndDt);
+                                                }
+                                            }
+                                        @endphp
+                                        <tr>
+                                            <td class="text-center text-muted fw-bold">{{ $index + 1 }}</td>
+                                            <td>
+                                                <div class="fw-bold text-dark">{{ $row['date'] }}</div>
+                                                <div class="small text-muted">{{ $row['day'] }}</div>
+                                            </td>
+                                            <td>
+                                                <div class="fw-bold text-dark">{{ $selectedEmployeeModel->full_name }}</div>
+                                                <div class="small text-muted">ID: #{{ $selectedEmployeeModel->id }} • {{ $selectedEmployeeModel->designation->name ?? 'N/A' }}</div>
+                                            </td>
+                                            <td>
+                                                <div class="small fw-semibold text-dark">{{ $selectedEmployeeModel->department->name ?? 'N/A' }}</div>
+                                                <div class="small text-muted"><i class="fa fa-clock me-1"></i>{{ $selectedEmployeeModel->shift->name ?? 'Default' }}</div>
+                                            </td>
+                                            <td>
+                                                <span class="badge px-3 py-1 rounded-pill {{ $badgeClass }}">
+                                                    {{ $displayLabel }}
                                                 </span>
-                                            @endif
-                                        </td>
-                                        <td>
-                                            @if($isLate && $att->late_minutes > 0)
-                                                <span class="badge bg-warning text-dark"><i class="fa fa-exclamation-triangle me-1"></i>Late {{ formatMinsToHours($att->late_minutes) }}</span>
-                                            @elseif($att->is_early_leave && $att->early_leave_minutes > 0)
-                                                <span class="badge bg-info"><i class="fa fa-clock me-1"></i>Early {{ formatMinsToHours($att->early_leave_minutes) }}</span>
-                                            @else
-                                                <span class="text-muted">-</span>
-                                            @endif
-                                        </td>
-                                        <td class="small text-muted">
-                                            {{ $att->check_in_location ?? '-' }}
-                                        </td>
-                                    </tr>
-                                @empty
-                                    <tr>
-                                        <td colspan="10" class="text-center py-5 text-muted">
-                                            <i class="fa fa-folder-open fa-3x mb-3 text-muted"></i>
-                                            <p class="mb-0 fw-semibold">No attendance movement records found matching selected filters.</p>
-                                        </td>
-                                    </tr>
-                                @endforelse
+                                                @if(!empty($row['missing_check_in']))
+                                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle d-block mt-1" style="font-size: 0.7rem;">Missing Check-In</span>
+                                                @elseif(!empty($row['missing_check_out']))
+                                                    <span class="badge bg-secondary-subtle text-dark border d-block mt-1" style="font-size: 0.7rem;">Missing Check-Out</span>
+                                                @endif
+                                            </td>
+                                            <td>
+                                                @if($row['clock_in'] !== '-')
+                                                    <span class="fw-bold text-success"><i class="fa fa-sign-in-alt me-1"></i>{{ $row['clock_in'] }}</span>
+                                                @else
+                                                    <span class="text-muted">-</span>
+                                                @endif
+                                            </td>
+                                            <td>
+                                                @if($row['clock_out'] !== '-')
+                                                    <span class="fw-bold text-danger"><i class="fa fa-sign-out-alt me-1"></i>{{ $row['clock_out'] }}</span>
+                                                @else
+                                                    <span class="text-muted">-</span>
+                                                @endif
+                                            </td>
+                                            <td class="fw-bold text-dark">
+                                                {{ $row['hours'] > 0 ? number_format($row['hours'], 2) . ' hrs' : '-' }}
+                                                @if ($ledgerOtMins > 0)
+                                                    <span class="badge bg-success d-block mt-1" style="font-size: 0.72rem;">
+                                                        <i class="fa fa-business-time me-1"></i>OT {{ formatMinsToHours($ledgerOtMins) }}
+                                                    </span>
+                                                @endif
+                                            </td>
+                                            <td>
+                                                @if($row['late_mins'] > 0)
+                                                    <span class="badge bg-warning text-dark"><i class="fa fa-exclamation-triangle me-1"></i>Late {{ formatMinsToHours($row['late_mins']) }}</span>
+                                                @elseif($att && $att->is_early_leave && $att->early_leave_minutes > 0)
+                                                    <span class="badge bg-info"><i class="fa fa-clock me-1"></i>Early {{ formatMinsToHours($att->early_leave_minutes) }}</span>
+                                                @else
+                                                    <span class="text-muted">-</span>
+                                                @endif
+                                            </td>
+                                            <td class="small text-muted">
+                                                <span>{{ $row['notes'] ?: '-' }}</span>
+                                                @if(!empty($row['missing_check_in']) || !empty($row['missing_check_out']) || ($stLower === 'absent' && !$att))
+                                                    <a href="{{ route('hr.attendance.index', ['date' => $row['date_ymd']]) }}" class="btn btn-xs btn-outline-primary py-0 px-2 ms-2 no-print" style="font-size: 0.72rem;">
+                                                        <i class="fa fa-edit me-1"></i>Fix
+                                                    </a>
+                                                @endif
+                                            </td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="10" class="text-center py-5 text-muted">
+                                                <i class="fa fa-folder-open fa-3x mb-3 text-muted"></i>
+                                                <p class="mb-0 fw-semibold">No timeline entries found matching selected filters.</p>
+                                            </td>
+                                        </tr>
+                                    @endforelse
+                                @else
+                                    @forelse ($attendances as $index => $att)
+                                        @php
+                                            $emp = $att->employee;
+                                            $dateObj = \Carbon\Carbon::parse($att->date);
+                                            $isLate = $att->is_late || $att->status == 'late';
+                                            $isMissingIn = $att->check_out_time && !$att->check_in_time;
+                                            $isMissingOut = $att->check_in_time && !$att->check_out_time;
+                                            
+                                            $badgeClass = match($att->status) {
+                                                'present' => $isLate ? 'status-badge-late' : 'status-badge-present',
+                                                'late' => 'status-badge-late',
+                                                'absent' => 'status-badge-absent',
+                                                'leave' => 'status-badge-leave',
+                                                default => 'status-badge-present'
+                                            };
+                                            $statusLabel = $isLate ? 'Late' : ucfirst($att->status);
+                                        @endphp
+                                        <tr>
+                                            <td class="text-center text-muted fw-bold">{{ $attendances->firstItem() + $index }}</td>
+                                            <td>
+                                                <div class="fw-bold text-dark">{{ $dateObj->format('d/m/Y') }}</div>
+                                                <div class="small text-muted">{{ $dateObj->format('l') }}</div>
+                                            </td>
+                                            <td>
+                                                @if($emp)
+                                                    <a href="{{ route('hr.attendance.ledger', array_merge(request()->query(), ['employee_id' => $emp->id])) }}" class="fw-bold text-dark text-decoration-none">
+                                                        {{ $emp->full_name }}
+                                                    </a>
+                                                    <div class="small text-muted">ID: #{{ $emp->id }} • {{ $emp->designation->name ?? 'N/A' }}</div>
+                                                @else
+                                                    <span class="text-muted">N/A</span>
+                                                @endif
+                                            </td>
+                                            <td>
+                                                <div class="small fw-semibold text-dark">{{ $emp->department->name ?? 'N/A' }}</div>
+                                                <div class="small text-muted"><i class="fa fa-clock me-1"></i>{{ $emp->shift->name ?? 'Default' }}</div>
+                                            </td>
+                                            <td>
+                                                <span class="badge px-3 py-1 rounded-pill {{ $badgeClass }}">
+                                                    {{ $statusLabel }}
+                                                </span>
+                                                @if($isMissingIn)
+                                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle d-block mt-1" style="font-size: 0.7rem;">Missing Check-In</span>
+                                                @elseif($isMissingOut)
+                                                    <span class="badge bg-secondary-subtle text-dark border d-block mt-1" style="font-size: 0.7rem;">Missing Check-Out</span>
+                                                @endif
+                                            </td>
+                                            <td>
+                                                @if($att->check_in_time)
+                                                    <span class="fw-bold text-success"><i class="fa fa-sign-in-alt me-1"></i>{{ \Carbon\Carbon::parse($att->check_in_time)->format('h:i A') }}</span>
+                                                @elseif($att->clock_in)
+                                                    <span class="fw-bold text-success">{{ \Carbon\Carbon::parse($att->clock_in)->format('h:i A') }}</span>
+                                                @else
+                                                    <span class="text-muted">-</span>
+                                                @endif
+                                            </td>
+                                            <td>
+                                                @if($att->check_out_time)
+                                                    <span class="fw-bold text-danger"><i class="fa fa-sign-out-alt me-1"></i>{{ \Carbon\Carbon::parse($att->check_out_time)->format('h:i A') }}</span>
+                                                @elseif($att->clock_out)
+                                                    <span class="fw-bold text-danger">{{ \Carbon\Carbon::parse($att->clock_out)->format('h:i A') }}</span>
+                                                @else
+                                                    <span class="text-muted">-</span>
+                                                @endif
+                                            </td>
+                                            <td class="fw-bold text-dark">
+                                                @php
+                                                    $ledgerShiftStart = $emp ? $emp->getStartTime() : '08:30:00';
+                                                    $ledgerShiftEnd = $emp ? $emp->getEndTime() : '18:00:00';
+                                                    $ledgerOtMins = 0;
+                                                    if ($att->check_out_time && $ledgerShiftEnd) {
+                                                        $dateStr = $dateObj->format('Y-m-d');
+                                                        $sStartDt = \Carbon\Carbon::parse($dateStr . ' ' . \Carbon\Carbon::parse($ledgerShiftStart)->format('H:i:s'));
+                                                        $sEndDt = \Carbon\Carbon::parse($dateStr . ' ' . \Carbon\Carbon::parse($ledgerShiftEnd)->format('H:i:s'));
+                                                        if ($sEndDt->lte($sStartDt)) {
+                                                            $sEndDt->addDay();
+                                                        }
+                                                        $cOutDt = \Carbon\Carbon::parse($dateStr . ' ' . \Carbon\Carbon::parse($att->check_out_time)->format('H:i:s'));
+                                                        if ($att->check_in_time) {
+                                                            $cInDt = \Carbon\Carbon::parse($dateStr . ' ' . \Carbon\Carbon::parse($att->check_in_time)->format('H:i:s'));
+                                                            if ($cOutDt->lte($cInDt)) {
+                                                                $cOutDt->addDay();
+                                                            }
+                                                        } elseif ($sEndDt->gt(\Carbon\Carbon::parse($dateStr . ' 23:59:59')) && $cOutDt->lte($sStartDt)) {
+                                                            $cOutDt->addDay();
+                                                        }
+                                                        if ($cOutDt->gt($sEndDt)) {
+                                                            $ledgerOtMins = $cOutDt->diffInMinutes($sEndDt);
+                                                        }
+                                                    }
+                                                @endphp
+                                                {{ $att->total_hours > 0 ? number_format($att->total_hours, 2) . ' hrs' : '-' }}
+                                                @if ($ledgerOtMins > 0)
+                                                    <span class="badge bg-success d-block mt-1" style="font-size: 0.72rem;">
+                                                        <i class="fa fa-business-time me-1"></i>OT {{ formatMinsToHours($ledgerOtMins) }}
+                                                    </span>
+                                                @endif
+                                            </td>
+                                            <td>
+                                                @if($isLate && $att->late_minutes > 0)
+                                                    <span class="badge bg-warning text-dark"><i class="fa fa-exclamation-triangle me-1"></i>Late {{ formatMinsToHours($att->late_minutes) }}</span>
+                                                @elseif($att->is_early_leave && $att->early_leave_minutes > 0)
+                                                    <span class="badge bg-info"><i class="fa fa-clock me-1"></i>Early {{ formatMinsToHours($att->early_leave_minutes) }}</span>
+                                                @else
+                                                    <span class="text-muted">-</span>
+                                                @endif
+                                            </td>
+                                            <td class="small text-muted">
+                                                {{ $att->check_in_location ?? ($att->check_out_location ?? '-') }}
+                                                @if($att->check_out_location && $att->check_in_location && $att->check_out_location !== $att->check_in_location)
+                                                    <div style="font-size: 0.75rem;">Out: {{ $att->check_out_location }}</div>
+                                                @endif
+                                            </td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="10" class="text-center py-5 text-muted">
+                                                <i class="fa fa-folder-open fa-3x mb-3 text-muted"></i>
+                                                <p class="mb-0 fw-semibold">No attendance movement records found matching selected filters.</p>
+                                            </td>
+                                        </tr>
+                                    @endforelse
+                                @endif
                             </tbody>
                         </table>
                     </div>
 
-                    <div class="p-3 bg-white border-top d-flex justify-content-center no-print">
-                        {{ $attendances->links() }}
-                    </div>
+                    @if(!$selectedEmployeeModel || !isset($dailyTimeline))
+                        <div class="p-3 bg-white border-top d-flex justify-content-center no-print">
+                            {{ $attendances->links() }}
+                        </div>
+                    @endif
                 </div>
 
             </div>

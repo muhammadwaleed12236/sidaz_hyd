@@ -35,6 +35,7 @@ class Attendance extends Model
         'early_leave_minutes',
         'total_hours',
         'device_id',
+        'notes',
     ];
 
     public function employee()

@@ -124,6 +124,9 @@
                                     </td>
                                     <td class="text-right align-middle">
                                         <div class="d-inline-flex align-items-center gap-1 flex-wrap justify-content-end">
+                                            <button type="button" class="btn btn-sm btn-warning font-weight-bold py-1 px-2 text-dark" data-toggle="modal" data-target="#adjustBatchModal_{{ $batch->id }}" data-bs-toggle="modal" data-bs-target="#adjustBatchModal_{{ $batch->id }}" title="Adjust Rejection / Wastage / Return to Store">
+                                                <i class="fa fa-sliders-h mr-1"></i> Reject/Return
+                                            </button>
                                             <button type="button" class="btn btn-sm btn-outline-info font-weight-bold py-1 px-2" data-toggle="modal" data-target="#costModal_{{ $batch->id }}" data-bs-toggle="modal" data-bs-target="#costModal_{{ $batch->id }}" title="View Batch Costing Breakdown">
                                                 <i class="fa fa-calculator"></i>
                                             </button>
@@ -421,6 +424,13 @@
                                                 <td class="text-muted">{{ $loop->iteration }}</td>
                                                 <td class="text-left font-weight-bold text-dark">
                                                     {{ $rm['name'] }}
+                                                    @if(!empty($rm['rejection_qty']) || !empty($rm['returned_qty']))
+                                                        <div class="small text-muted" style="font-size:0.7rem;">
+                                                            Formula: {{ number_format($rm['formula_qty'] ?? 0, 2) }}
+                                                            @if(!empty($rm['rejection_qty'])) &bull; <span class="text-danger">Reject: +{{ number_format($rm['rejection_qty'], 2) }}</span>@endif
+                                                            @if(!empty($rm['returned_qty'])) &bull; <span class="text-success">Return: -{{ number_format($rm['returned_qty'], 2) }}</span>@endif
+                                                        </div>
+                                                    @endif
                                                 </td>
                                                 <td class="font-weight-bold">
                                                     {{ number_format($rm['consumed_qty'], 4) }} <small class="text-muted">{{ $rm['unit'] }}</small>
@@ -490,6 +500,13 @@
                                                 <td class="text-muted">{{ $loop->iteration }}</td>
                                                 <td class="text-left font-weight-bold text-dark">
                                                     {{ $pm['name'] }}
+                                                    @if(!empty($pm['rejection_qty']) || !empty($pm['returned_qty']))
+                                                        <div class="small text-muted" style="font-size:0.7rem;">
+                                                            Formula: {{ number_format($pm['formula_qty'] ?? 0, 2) }}
+                                                            @if(!empty($pm['rejection_qty'])) &bull; <span class="text-danger">Reject: +{{ number_format($pm['rejection_qty'], 2) }}</span>@endif
+                                                            @if(!empty($pm['returned_qty'])) &bull; <span class="text-success">Return: -{{ number_format($pm['returned_qty'], 2) }}</span>@endif
+                                                        </div>
+                                                    @endif
                                                 </td>
                                                 <td class="font-weight-bold">
                                                     {{ number_format($pm['consumed_qty'], 2) }} <small class="text-muted">{{ $pm['unit'] }}</small>
@@ -583,6 +600,96 @@
             </div>
         </div>
     </div>
+
+    <!-- POST-PRODUCTION MATERIAL ADJUSTMENT MODAL (REJECTION / RETURN TO STORE) -->
+    @php
+        $batchMaterialsForAdj = [];
+        foreach (($cost['raw_materials'] ?? []) as $rmRow) {
+            $batchMaterialsForAdj[] = array_merge($rmRow, ['kind' => 'raw', 'kind_label' => 'Raw Material']);
+        }
+        foreach (($cost['packaging_materials'] ?? []) as $pmRow) {
+            $batchMaterialsForAdj[] = array_merge($pmRow, ['kind' => 'packaging', 'kind_label' => 'Packaging']);
+        }
+    @endphp
+    <div class="modal fade" id="adjustBatchModal_{{ $batch->id }}" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
+            <div class="modal-content border-0 shadow" style="border-radius: 10px; overflow: hidden;">
+                <form class="batch-adjust-form" action="{{ route('production.adjust-materials', $batch->id) }}" method="POST">
+                    @csrf
+                    <div class="modal-header text-dark py-2 px-3" style="background: #fef3c7; border-bottom: 2px solid #f59e0b;">
+                        <h6 class="modal-title font-weight-bold mb-0">
+                            <i class="fa fa-sliders-h mr-1 text-warning"></i> Post-Batch Material Adjust &mdash; {{ $batch->batch_no }} ({{ $batch->product->item_name ?? '' }})
+                        </h6>
+                        <button type="button" class="close" data-dismiss="modal" data-bs-dismiss="modal" aria-label="Close" style="background:none;border:none;font-size:1.4rem;">
+                            <span aria-hidden="true">&times;</span>
+                        </button>
+                    </div>
+                    <div class="modal-body p-3 text-left">
+                        <div class="alert alert-light border py-2 px-3 mb-3 small">
+                            <strong>Produced Qty:</strong> {{ (float)$batch->quantity }} Pcs &bull;
+                            <strong>Use Extra Reject</strong> if extra bottles/material got damaged/rejected (deducts from Store &amp; adds to batch cost).
+                            <strong>Use Return to Store</strong> if unused material was returned from production floor (adds back to Store).
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered mb-3" style="font-size:0.82rem;">
+                                <thead class="bg-light">
+                                    <tr>
+                                        <th>Material</th>
+                                        <th class="text-right">Net Used in Batch</th>
+                                        <th class="text-right">Store Stock</th>
+                                        <th class="text-right text-danger" style="width:140px;">+ Extra Reject (Out)</th>
+                                        <th class="text-right text-success" style="width:140px;">+ Return Store (In)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @forelse($batchMaterialsForAdj as $idx => $mat)
+                                        <tr>
+                                            <td class="font-weight-bold">
+                                                <span class="badge {{ $mat['kind'] === 'raw' ? 'badge-primary' : 'badge-info' }} mr-1">{{ $mat['kind_label'] }}</span>
+                                                {{ $mat['name'] }}
+                                                <input type="hidden" name="adjustments[{{ $idx }}][item_type]" value="{{ $mat['kind'] }}">
+                                                <input type="hidden" name="adjustments[{{ $idx }}][item_id]" value="{{ $mat['id'] }}">
+                                            </td>
+                                            <td class="text-right font-weight-bold">{{ number_format($mat['consumed_qty'], 4) }} {{ $mat['unit'] }}</td>
+                                            <td class="text-right text-primary font-weight-bold">{{ number_format($mat['current_stock'] ?? 0, 4) }} {{ $mat['unit'] }}</td>
+                                            <td>
+                                                <input type="number" step="0.0001" min="0" max="{{ $mat['current_stock'] ?? 9999999 }}"
+                                                    name="adjustments[{{ $idx }}][extra_rejection]" value="0"
+                                                    class="form-control form-control-sm text-right font-weight-bold text-danger">
+                                            </td>
+                                            <td>
+                                                <input type="number" step="0.0001" min="0" max="{{ $mat['consumed_qty'] }}"
+                                                    name="adjustments[{{ $idx }}][return_qty]" value="0"
+                                                    class="form-control form-control-sm text-right font-weight-bold text-success">
+                                            </td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="5" class="text-center text-muted py-3">No materials linked to this batch yet.</td>
+                                        </tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="form-group mb-0">
+                            <label class="small font-weight-bold mb-1">Reason / Floor Remarks</label>
+                            <input type="text" name="reason" class="form-control form-control-sm" placeholder="e.g. 30 bottles rejected in QC / 970 bottles returned to store">
+                        </div>
+                    </div>
+                    <div class="modal-footer bg-light py-2 px-3">
+                        <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal" data-bs-dismiss="modal">Close</button>
+                        @if(!empty($batchMaterialsForAdj))
+                            <button type="submit" class="btn btn-warning btn-sm font-weight-bold text-dark">
+                                <i class="fa fa-check-circle mr-1"></i> Save Batch Material Adjustment
+                            </button>
+                        @endif
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
 @endforeach
 @endsection
 
@@ -628,5 +735,50 @@
             printWindow.close();
         }, 500);
     }
+
+    $(document).on('submit', '.batch-adjust-form', function(e) {
+        e.preventDefault();
+        const $form = $(this);
+        const $btn = $form.find(':submit');
+        $btn.prop('disabled', true);
+
+        $.ajax({
+            url: $form.attr('action'),
+            type: 'POST',
+            data: $form.serialize(),
+            headers: {
+                'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content'),
+                'Accept': 'application/json'
+            },
+            success: function(res) {
+                $btn.prop('disabled', false);
+                if (res && res.ok) {
+                    $form.closest('.modal').modal('hide');
+                    Swal.fire({
+                        icon: 'success',
+                        title: 'Batch Adjusted',
+                        text: res.success,
+                        confirmButtonColor: '#4f46e5'
+                    }).then(function() {
+                        window.location.reload();
+                    });
+                } else {
+                    Swal.fire({ icon: 'error', title: 'Error', text: (res && res.message) ? res.message : 'Adjustment failed.' });
+                }
+            },
+            error: function(xhr) {
+                $btn.prop('disabled', false);
+                let msg = 'Failed to adjust batch materials.';
+                if (xhr.responseJSON) {
+                    if (xhr.responseJSON.message) {
+                        msg = xhr.responseJSON.message;
+                    } else if (xhr.responseJSON.errors) {
+                        msg = Object.values(xhr.responseJSON.errors).flat().join('\n');
+                    }
+                }
+                Swal.fire({ icon: 'error', title: 'Adjustment Error', text: msg });
+            }
+        });
+    });
 </script>
 @endsection
