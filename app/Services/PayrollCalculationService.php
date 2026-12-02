@@ -207,7 +207,8 @@ class PayrollCalculationService
         $daysPresent = $periodSummary['total_attended'];
         $daysAbsent = $periodSummary['total_absent'];
         $daysLeave = $periodSummary['leave'];
-        $totalDeductionDays = $daysAbsent + $daysLeave;
+        // Only Absent days are deducted; approved/recorded Leaves are Paid (no salary deduction)
+        $totalDeductionDays = $daysAbsent;
 
         $lateRecords = $periodSummary['late_records'];
         $earlyRecords = $periodSummary['early_records'];
@@ -238,18 +239,12 @@ class PayrollCalculationService
             $effectivePerDayDeduction = $perDayDeduction;
         }
 
-        // Absence & Leave deduction (total absent + leave days × per-day deduction)
+        // Absence deduction (only absent days × per-day deduction; leave days are paid)
         if ($totalDeductionDays > 0 && ($effectivePerDayDeduction > 0 || $baseSalary > 0)) {
             $absenceDeduction = round($totalDeductionDays * $effectivePerDayDeduction, 2);
 
-            $detailName = "Absence & Leave Deduction ({$totalDeductionDays} days)";
-            if ($daysAbsent > 0 && $daysLeave > 0) {
-                $detailDesc = "{$totalDeductionDays} days ({$daysAbsent} absent, {$daysLeave} leave) × Rs. " . number_format($effectivePerDayDeduction, 2);
-            } elseif ($daysLeave > 0) {
-                $detailDesc = "{$daysLeave} leave days × Rs. " . number_format($effectivePerDayDeduction, 2);
-            } else {
-                $detailDesc = "{$daysAbsent} absent days × Rs. " . number_format($effectivePerDayDeduction, 2);
-            }
+            $detailName = "Absence Deduction ({$totalDeductionDays} days)";
+            $detailDesc = "{$totalDeductionDays} absent days × Rs. " . number_format($effectivePerDayDeduction, 2);
 
             $deductionDetails[] = [
                 'name' => $detailName,

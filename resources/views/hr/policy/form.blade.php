@@ -471,7 +471,7 @@
                                                 <div class="icon-badge bg-danger-subtle text-danger" style="background: #ffe4e6; color: #e11d48;">
                                                     <i class="fa fa-calendar-times"></i>
                                                 </div>
-                                                <span>5. Absence & Leave Deduction Policy</span>
+                                                <span>5. Absence Deduction Policy</span>
                                             </div>
                                         </div>
 

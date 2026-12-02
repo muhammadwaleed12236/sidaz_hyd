@@ -543,6 +543,7 @@ class PayrollController extends Controller
                     'early_penalty_type' => '3_earlies_1_day',
                 ],
                 'absent_records' => [],
+                'leave_records' => [],
                 'late_records' => [],
                 'early_records' => [],
                 'overtime_records' => [],
@@ -590,7 +591,8 @@ class PayrollController extends Controller
             $daysPresentTotal = $periodSummary['total_attended'];
             $daysAbsent = $periodSummary['total_absent'];
             $daysLeave = $periodSummary['leave'];
-            $totalDeductionDays = $daysAbsent + $daysLeave;
+            // Only Absent days are deducted; approved/recorded Leaves are Paid (no salary deduction)
+            $totalDeductionDays = $daysAbsent;
             $earlyCheckOuts = $periodSummary['early_check_outs'];
 
             $lateMinutesTotal = $periodSummary['late_minutes_total'];
@@ -630,6 +632,15 @@ class PayrollController extends Controller
                     'day' => $rec['day'],
                     'status' => $rec['status'],
                     'deduction' => $singleAbsenceDeduction,
+                ];
+            })->values()->toArray();
+
+            $leaveDays = collect($periodSummary['leave_records'] ?? [])->map(function ($rec) {
+                return [
+                    'date' => $rec['date'],
+                    'day' => $rec['day'],
+                    'status' => $rec['status'],
+                    'deduction' => 0,
                 ];
             })->values()->toArray();
 
@@ -726,6 +737,7 @@ class PayrollController extends Controller
                 ],
                 // Detailed day-by-day records
                 'absent_records' => $absentDays,
+                'leave_records' => $leaveDays,
                 'late_records' => $lateDays,
                 'early_records' => $earlyDays,
                 'overtime_records' => $otData['records'] ?? [],

@@ -248,6 +248,7 @@ class AttendanceMetricsService
 
         $dailyRecords = [];
         $absentRecords = [];
+        $leaveRecords = [];
         $lateRecords = [];
         $earlyRecords = [];
 
@@ -294,7 +295,7 @@ class AttendanceMetricsService
                 } elseif ($rawStatus === 'leave') {
                     if (! $isOffDay && ! $holiday && ! $isBeforeJoining) {
                         $leaveCount++;
-                        $absentRecords[] = [
+                        $leaveRecords[] = [
                             'date' => $current->format('d/m/Y'),
                             'date_ymd' => $dateYmd,
                             'day' => $dayName,
@@ -375,7 +376,7 @@ class AttendanceMetricsService
                 $dailyRecords[] = $this->makeDayEntry($current, $dayName, 'upcoming', 'secondary', null, null, null, 0, 0, false, false, 'Upcoming');
             } elseif ($leave) {
                 $leaveCount++;
-                $absentRecords[] = [
+                $leaveRecords[] = [
                     'date' => $current->format('d/m/Y'),
                     'date_ymd' => $dateYmd,
                     'day' => $dayName,
@@ -428,6 +429,7 @@ class AttendanceMetricsService
             'hr_policy' => $hrPolicy,
             'daily_records' => $dailyRecords,
             'absent_records' => $absentRecords,
+            'leave_records' => $leaveRecords,
             'late_records' => $lateRecords,
             'early_records' => $earlyRecords,
         ];

@@ -576,9 +576,11 @@ class AttendanceScenariosAndPayrollTest extends TestCase
         $this->assertSame(25, $payrollData['attendance_breakdown']['total_working_days']);
         $this->assertSame(5, $payrollData['attendance_breakdown']['days_present']);
         $this->assertSame(19, $payrollData['attendance_breakdown']['days_absent']);
+        $this->assertSame(1, $payrollData['attendance_breakdown']['days_leave']);
         $this->assertSame(3, $payrollData['attendance_breakdown']['late_check_ins']);
-        $this->assertEqualsWithDelta(21000.0, (float) $payrollData['attendance_deductions'], 0.01);
-        $this->assertEqualsWithDelta(9200.0, (float) $payrollData['net_salary'], 0.01);
+        // 19 absent * 1000 + 1000 (3 lates) = 20000; 1 leave (Nov 12) is Paid (no deduction)
+        $this->assertEqualsWithDelta(20000.0, (float) $payrollData['attendance_deductions'], 0.01);
+        $this->assertEqualsWithDelta(10200.0, (float) $payrollData['net_salary'], 0.01);
 
         // 4. Save Payroll & verify PayrollController details endpoint returns exact same reconciled metrics
         $payroll = Payroll::create(array_merge(
@@ -597,11 +599,15 @@ class AttendanceScenariosAndPayrollTest extends TestCase
         $this->assertSame(25, $attBreakdown['total_working_days']);
         $this->assertSame(5, $attBreakdown['days_present_total']);
         $this->assertSame(19, $attBreakdown['days_absent']);
+        $this->assertSame(1, $attBreakdown['days_leave']);
         $this->assertSame(18, $attBreakdown['days_absent_unrecorded']);
         $this->assertSame(3, $attBreakdown['late_check_ins']);
         $this->assertEqualsWithDelta(2.0, (float) $attBreakdown['overtime_hours'], 0.01);
         $this->assertEqualsWithDelta(200.0, (float) $attBreakdown['overtime_earnings'], 0.01);
-        $this->assertEqualsWithDelta(21000.0, (float) $attBreakdown['total_deduction'], 0.01);
+        $this->assertEqualsWithDelta(20000.0, (float) $attBreakdown['total_deduction'], 0.01);
+        $this->assertNotContains('12/11/2026', array_column($attBreakdown['absent_records'], 'date'));
+        $this->assertContains('12/11/2026', array_column($attBreakdown['leave_records'], 'date'));
+        $this->assertSame(0, $attBreakdown['leave_records'][0]['deduction']);
     }
 
     public function test_daily_attendance_page_and_auto_generate_daily_payroll_on_manual_checkout(): void
@@ -806,6 +812,14 @@ class AttendanceScenariosAndPayrollTest extends TestCase
             ],
         ])->assertStatus(200);
 
+        // Nov 12: Manually marked Leave via Daily Attendance (also Paid — no salary deduction)
+        $this->actingAs($admin)->postJson(route('hr.attendance.store'), [
+            'date' => '2026-11-12',
+            'attendance' => [
+                $testEmp->id => ['is_dirty' => '1', 'status' => 'leave', 'clock_in' => '', 'clock_out' => ''],
+            ],
+        ])->assertStatus(200);
+
         // Verify per-day attendance records saved cleanly
         $attNov02 = Attendance::where('employee_id', $testEmp->id)->whereDate('date', '2026-11-02')->firstOrFail();
         $this->assertSame('Manual (HR)', $attNov02->check_in_location);
@@ -843,10 +857,10 @@ class AttendanceScenariosAndPayrollTest extends TestCase
         $this->assertSame(25, $md['working_days']);
         $this->assertSame(4, $md['present']);
         $this->assertSame(1, $md['late']);
-        $this->assertSame(19, $md['absent']); // 1 recorded (Nov 11) + 18 unmarked working days
+        $this->assertSame(18, $md['absent']); // 1 recorded (Nov 11) + 17 unmarked working days
         $this->assertSame(1, $md['absent_recorded']);
-        $this->assertSame(18, $md['absent_unrecorded']);
-        $this->assertSame(1, $md['leave']);
+        $this->assertSame(17, $md['absent_unrecorded']);
+        $this->assertSame(2, $md['leave']); // Nov 10 (approved request) + Nov 12 (manual Leave status)
         $this->assertSame(1, $md['holiday']);
         $this->assertSame(4, $md['off_day']);
 
@@ -863,11 +877,11 @@ class AttendanceScenariosAndPayrollTest extends TestCase
             ->where('month', '2026-11')
             ->firstOrFail();
 
-        // Live policy: salary/30 = 1000/day, (19 absent + 1 leave) * 1000 = 20000 deduction, 1 hr OT * 80 = +80, Net = 10080
+        // Live policy: salary/30 = 1000/day; ONLY 18 absent days deducted (2 leaves are Paid = Rs. 0 cut); 1 hr OT * 80 = +80; Net = 12080
         $this->assertEqualsWithDelta(30000.0, (float) $payroll->basic_salary, 0.01);
-        $this->assertEqualsWithDelta(20000.0, (float) $payroll->attendance_deductions, 0.01);
+        $this->assertEqualsWithDelta(18000.0, (float) $payroll->attendance_deductions, 0.01);
         $this->assertEqualsWithDelta(30080.0, (float) $payroll->gross_salary, 0.01);
-        $this->assertEqualsWithDelta(10080.0, (float) $payroll->net_salary, 0.01);
+        $this->assertEqualsWithDelta(12080.0, (float) $payroll->net_salary, 0.01);
 
         // Verify Payroll Monthly List, Payroll Sheet, and Details JSON all match identically
         $this->actingAs($admin)->get(route('hr.payroll.monthly', ['month' => '2026-11']))->assertStatus(200)->assertSee('Audit TestUser');
@@ -877,19 +891,23 @@ class AttendanceScenariosAndPayrollTest extends TestCase
         $detailsResp->assertStatus(200);
         $ab = $detailsResp->json('attendance_breakdown');
         $this->assertSame(25, $ab['total_working_days']);
-        $this->assertSame(19, $ab['days_absent']);
-        $this->assertSame(1, $ab['days_leave']);
+        $this->assertSame(18, $ab['days_absent']);
+        $this->assertSame(2, $ab['days_leave']);
         $this->assertEqualsWithDelta(1.0, (float) $ab['overtime_hours'], 0.01);
         $this->assertEqualsWithDelta(80.0, (float) $ab['overtime_earnings'], 0.01);
-        $this->assertEqualsWithDelta(20000.0, (float) $ab['total_deduction'], 0.01);
-        $this->assertEqualsWithDelta(10080.0, (float) $detailsResp->json('breakdown.net_payable'), 0.01);
+        $this->assertEqualsWithDelta(18000.0, (float) $ab['total_deduction'], 0.01);
+        $this->assertEqualsWithDelta(12080.0, (float) $detailsResp->json('breakdown.net_payable'), 0.01);
 
-        // Absent records must NOT include Nov 06/13/20/27 (Fridays) or Nov 09 (Iqbal Day Holiday)
+        // Absent records must NOT include Nov 06/13/20/27 (Fridays), Nov 09 (Iqbal Day Holiday), or Leave days (Nov 10 & Nov 12)
         $absentDateStrings = array_column($ab['absent_records'], 'date');
+        $leaveDateStrings = array_column($ab['leave_records'], 'date');
         $this->assertNotContains('06/11/2026', $absentDateStrings);
         $this->assertNotContains('09/11/2026', $absentDateStrings);
+        $this->assertNotContains('10/11/2026', $absentDateStrings);
+        $this->assertNotContains('12/11/2026', $absentDateStrings);
         $this->assertContains('11/11/2026', $absentDateStrings);
-        $this->assertContains('12/11/2026', $absentDateStrings);
+        $this->assertContains('10/11/2026', $leaveDateStrings);
+        $this->assertContains('12/11/2026', $leaveDateStrings);
 
         // 7. Mark Paid via real PATCH /hr/payroll/{id}/mark-paid & verify final persisted deduction and net salary
         $account = Account::whereNotIn('account_code', ['AR', 'AP', 'SALES', 'PURCHASE'])->firstOrFail();
@@ -902,8 +920,8 @@ class AttendanceScenariosAndPayrollTest extends TestCase
 
         $payroll->refresh();
         $this->assertSame('paid', $payroll->status);
-        $this->assertEqualsWithDelta(20000.0, (float) $payroll->attendance_deductions, 0.01);
-        $this->assertEqualsWithDelta(10080.0, (float) $payroll->net_salary, 0.01);
+        $this->assertEqualsWithDelta(18000.0, (float) $payroll->attendance_deductions, 0.01);
+        $this->assertEqualsWithDelta(12080.0, (float) $payroll->net_salary, 0.01);
     }
 
     public function test_default_weekly_off_is_friday_and_sunday_is_working_day(): void

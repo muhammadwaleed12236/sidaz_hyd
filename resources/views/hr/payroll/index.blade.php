@@ -2196,10 +2196,40 @@
                         `;
                     }
                 } else if (type === 'absent') {
-                    title = '<i class="fa fa-user-times text-danger me-2"></i> Absent / Leave Breakdown - ' + empName;
+                    title = '<i class="fa fa-user-times text-danger me-2"></i> Absent Deduction Breakdown - ' + empName;
                     var records = data.attendance_breakdown?.absent_records || [];
-                    if (records.length === 0) {
+                    var leaveRecords = data.attendance_breakdown?.leave_records || [];
+                    var leaveSectionHtml = '';
+                    if (leaveRecords.length > 0) {
+                        var leaveRows = '';
+                        leaveRecords.forEach(function(lr) {
+                            leaveRows += `
+                                <tr>
+                                    <td class="text-start"><strong>${lr.date}</strong> <span class="text-muted small">(${lr.day})</span></td>
+                                    <td><span class="badge bg-info">${lr.status}</span></td>
+                                    <td class="fw-bold text-success">Paid (Rs. 0 — No Cut)</td>
+                                </tr>
+                            `;
+                        });
+                        leaveSectionHtml = `
+                            <div class="mt-3 text-start">
+                                <div class="text-info fw-bold small mb-1"><i class="fa fa-umbrella-beach me-1"></i> Approved / Recorded Leaves (Paid — Not Deducted):</div>
+                                <div class="table-responsive" style="max-height: 180px; overflow-y: auto;">
+                                    <table class="table table-sm table-bordered align-middle mb-0 text-center" style="font-size: 0.82rem;">
+                                        <thead class="table-light">
+                                            <tr><th>Date</th><th>Leave Type</th><th>Deduction</th></tr>
+                                        </thead>
+                                        <tbody>${leaveRows}</tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        `;
+                    }
+
+                    if (records.length === 0 && leaveRecords.length === 0) {
                         contentHtml = '<div class="alert alert-success py-2 my-2 small text-start">No absent or leave dates found for this period.</div>';
+                    } else if (records.length === 0) {
+                        contentHtml = '<div class="alert alert-success py-2 my-2 small text-start">No unexcused absent dates found (Rs. 0 absence deduction).</div>' + leaveSectionHtml;
                     } else {
                         var rows = '';
                         var totalDeduct = 0;
@@ -2242,6 +2272,7 @@
                                     </tfoot>
                                 </table>
                             </div>
+                            ${leaveSectionHtml}
                         `;
                     }
                 } else if (type === 'early') {

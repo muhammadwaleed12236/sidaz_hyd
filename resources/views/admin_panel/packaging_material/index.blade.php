@@ -1,25 +1,6 @@
 @extends('admin_panel.layout.app')
 @section('content')
 
-@if (session('success'))
-    <script>
-    $('.modal').on('hide.bs.modal', function () {
-        if (document.activeElement) {
-            document.activeElement.blur();
-        }
-    });
-
-    document.addEventListener('DOMContentLoaded', function() {
-        Swal.fire({
-            icon: 'success',
-            title: 'Success',
-            text: '{{ session('success') }}',
-            confirmButtonColor: '#4f46e5'
-        });
-    });
-    </script>
-@endif
-
 <style>
     /* ── ERP COMPACT DESIGN SYSTEM ── */
     .erp-page { background: #f8fafc; min-height: calc(100vh - 60px); padding: 12px 0; font-family: 'Inter', system-ui, -apple-system, sans-serif; }
@@ -550,6 +531,12 @@
 @section('js')
 <script src="{{ asset('assets/js/mycode.js') }}"></script>
 <script>
+    $(document).on('hide.bs.modal', '.modal', function () {
+        if (document.activeElement) {
+            document.activeElement.blur();
+        }
+    });
+
     $('#status').on('change', function() {
         if($(this).is(':checked')) {
             $('#statusLabel').text('Active').removeClass('text-danger').addClass('text-success');
