@@ -309,8 +309,6 @@
         <!-- Footer -->
         <div class="footer">
             <p>Please check items upon delivery.</p>
-            <p>Powered by <strong>Prowave Technologies</strong></p>
-            <p>📞 +92 317 3836 223</p>
         </div>
     </div>
 

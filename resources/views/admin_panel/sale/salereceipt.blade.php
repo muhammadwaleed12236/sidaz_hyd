@@ -532,7 +532,6 @@
         <!-- Footer -->
         <div class="footer">
             <p>Thank you for shopping with us!</p>
-            <div class="soft-credit">Powered by Prowave Technologies<br>📞 +92 317 3836 223</div>
         </div>
     </div>
 
