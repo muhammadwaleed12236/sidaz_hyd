@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sales Invoice INV-0010</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#14203a;--mute:#6a7690;--line:#e2e7f0;--acc:#0f7a6d;--acc2:#6fd3c3;--accs:#e2f3f0;--accd:#0a5c52;--soft:#f4f7fb;--bg:#e9edf3;box-sizing:border-box;color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.55 "Plus Jakarta Sans","Poppins",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:16px}
+.tools{max-width:794px;margin:0 auto 12px;display:flex;justify-content:flex-end}
+.tools button{font:inherit;font-weight:700;border:0;background:var(--acc);color:#fff;padding:10px 20px;border-radius:10px;cursor:pointer;box-shadow:0 4px 12px rgba(15,122,109,.3)}
+.sheet{max-width:794px;margin:0 auto;background:#fff;border-radius:10px;box-shadow:0 12px 36px rgba(15,27,51,.14);overflow:hidden;position:relative}
+.band{height:9px;background:linear-gradient(90deg,var(--acc),var(--acc2))}
+.top{background:linear-gradient(180deg,#f1faf8,#fff);padding:28px 38px 8px}
+.pad{padding:0 38px 28px}
+.head{display:flex;justify-content:space-between;gap:20px;align-items:center;flex-wrap:wrap}
+.brand{display:flex;gap:14px;align-items:center}
+.logo{width:58px;height:58px;border-radius:16px;background:linear-gradient(135deg,var(--acc),var(--acc2));display:grid;place-items:center;color:#fff;font-weight:800;font-size:21px;box-shadow:0 6px 14px rgba(15,122,109,.28)}
+.brand h1{margin:0;font-size:25px;letter-spacing:.4px;font-weight:800}
+.brand p{margin:3px 0 0;color:var(--mute);max-width:340px;font-size:12.5px}
+.brand .ph{margin-top:4px;font-weight:600;color:var(--accd);font-size:12.5px}
+.tag{text-align:right}
+.tag .t{display:inline-block;background:var(--accs);color:var(--accd);border:1.5px solid var(--acc);font-weight:800;letter-spacing:2.5px;font-size:15px;padding:9px 20px;border-radius:10px}
+.tag .n{margin-top:8px;font:700 17px ui-monospace,Menlo,Consolas,monospace;color:var(--acc)}
+.rule{height:1px;margin:20px 0 0;background:repeating-linear-gradient(90deg,#cfd8e6 0 6px,transparent 6px 11px)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:22px 0 16px}
+@media(max-width:600px){.two{grid-template-columns:1fr}.top,.pad{padding-left:20px;padding-right:20px}}
+.box{border:1px solid var(--line);border-radius:14px;padding:15px 18px;background:#fff;box-shadow:0 2px 8px rgba(15,27,51,.04);position:relative}
+.box:before{content:"";position:absolute;left:0;top:16px;bottom:16px;width:3px;border-radius:0 3px 3px 0;background:var(--acc)}
+.box h3{margin:0 0 8px;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:var(--acc)}
+.kv{display:flex;gap:8px;padding:2.5px 0}.kv span{color:var(--mute);min-width:80px}.kv b{font-weight:600}
+.st{background:var(--accs);color:var(--acc);font-weight:700;font-size:11px;letter-spacing:.8px;padding:2px 11px;border-radius:999px}
+.rem{margin:0 0 18px;background:var(--soft);border-left:4px solid var(--acc);border-radius:8px;padding:11px 16px}
+.rem span{color:var(--accd);font-weight:700;margin-right:6px}
+.ts{overflow-x:auto;border-radius:12px;border:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;min-width:600px}
+th{background:var(--accs);color:var(--accd);font-size:10.5px;letter-spacing:.9px;text-transform:uppercase;padding:12px 12px;text-align:right;white-space:nowrap;border-bottom:2px solid var(--acc)}
+th:first-child,td:first-child{text-align:center;width:42px;color:var(--mute)}
+th:nth-child(2),td:nth-child(2){text-align:left}
+td{padding:15px 12px;text-align:right;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+td:nth-child(2) b{display:block}td small{color:var(--mute)}
+td:last-child{font-weight:800;color:var(--accd)}
+tfoot td{background:var(--soft);font-weight:700;border-bottom:0;padding:11px 12px}
+tfoot td:last-child{color:var(--accd)}
+.bot{display:grid;grid-template-columns:1.1fr 1fr;gap:24px;margin-top:22px}
+@media(max-width:600px){.bot{grid-template-columns:1fr}}
+.words{background:var(--soft);border-radius:12px;padding:13px 16px;font-size:12px;color:var(--mute)}.words b{display:block;color:var(--ink);font-size:13px;margin-top:2px}
+.terms{margin-top:16px}.terms h3{margin:0 0 6px;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:var(--acc)}
+.terms p{margin:0;color:var(--mute);font-size:12px}
+.sum{border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 2px 8px rgba(15,27,51,.04)}
+.sum div{display:flex;justify-content:space-between;gap:10px;padding:10px 18px;font-variant-numeric:tabular-nums}
+.sum .net{background:var(--soft);font-weight:800;font-size:15.5px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.sum .m{color:var(--mute);border-bottom:1px solid var(--line)}
+.sum .close{background:linear-gradient(90deg,var(--accs),#f3fbf9);color:var(--accd);font-weight:800;font-size:15px;padding:15px 18px}
+.dr{font-size:10.5px;font-weight:700;background:#fde8dc;color:#a53a12;border-radius:5px;padding:1px 7px;margin-left:6px}
+.foot{display:flex;justify-content:space-between;align-items:flex-end;margin-top:50px;gap:16px;flex-wrap:wrap}
+.sig{width:220px;border-top:1.5px solid var(--ink);padding-top:6px;text-align:center;font-weight:600}
+.pr{color:var(--mute);font-size:11px;font-family:ui-monospace,Menlo,Consolas,monospace}
+.thx{margin-top:22px;text-align:center;color:var(--accd);font-size:12px;font-weight:600;background:var(--accs);padding:10px;border-radius:10px}
+@media print{body{background:#fff;padding:0}.tools{display:none}.sheet{box-shadow:none;border-radius:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}@page{size:A4;margin:0}}
+</style></head><body>
+<div class="tools"><button onclick="window.print()">🖨 Print / Save PDF</button></div>
+<div class="sheet"><div class="band"></div>
+
+<div class="top"><div class="head">
+  <div class="brand"><div class="logo">SP</div><div>
+    <h1>SIDAZ PHARMACEUTICAL</h1>
+    <p>Plot A-64/65 Sindh Small Industrial Extension Hyderabad</p>
+    <div class="ph">📞 03003409006</div></div></div>
+  <div class="tag"><div class="t">SALES INVOICE</div><div class="n">#INV-0010</div></div>
+</div><div class="rule"></div></div>
+
+<div class="pad">
+<div class="two">
+  <div class="box"><h3>Customer Information</h3>
+    <div class="kv"><span>Code</span><b>CUST-0009</b></div>
+    <div class="kv"><span>Name</span><b>HA Pharma</b></div>
+    <div class="kv"><span>Address</span><b>—</b></div>
+    <div class="kv"><span>Mobile</span><b>+92 302 6641666</b></div></div>
+  <div class="box"><h3>Invoice Reference</h3>
+    <div class="kv"><span>Invoice #</span><b>INV-0010</b></div>
+    <div class="kv"><span>Date</span><b>01/12/2026</b></div>
+    <div class="kv"><span>Status</span><b><span class="st">BOOKED</span></b></div></div>
+</div>
+
+<div class="rem"><span>Remarks:</span>GP #26093-26 DISPATCHED TO HA PHARMA KARACHI BY SHABBIR.</div>
+
+<div class="ts"><table>
+  <thead><tr><th>#</th><th>Description</th><th>Shipped Qty</th><th>UOM</th><th>Unit Price</th><th>Disc</th><th>Net Amount</th></tr></thead>
+  <tbody><tr><td>1</td><td><b>HAIBON-D TABLET 30'S</b><small>ITEM-0017</small></td><td>506 Pcs</td><td>Pieces</td><td>Rs. 125.00</td><td>—</td><td>Rs. 63,250.00</td></tr></tbody>
+  <tfoot><tr><td></td><td style="text-align:left">Total</td><td>506 Pcs</td><td></td><td></td><td></td><td>Rs. 63,250.00</td></tr></tfoot>
+</table></div>
+
+<div class="bot">
+  <div>
+    <div class="words">Amount in words<b>Rupees Sixty-Three Thousand Two Hundred Fifty Only</b></div>
+    <div class="terms"><h3>Terms &amp; Conditions</h3><p>Payment due within 30 days. Late payments may incur additional charges.</p></div>
+  </div>
+  <div class="sum">
+    <div class="net"><span>Net Payable</span><span>Rs. 63,250.00</span></div>
+    <div class="m"><span>Previous Balance</span><span>Rs. 842,816.00 <span class="dr">Dr</span></span></div>
+    <div class="m"><span>Amount Paid</span><span>Rs. 0.00</span></div>
+    <div class="close"><span>Closing Balance</span><span>Rs. 906,066.00 <span class="dr">Dr</span></span></div>
+  </div>
+</div>
+
+<div class="foot"><div class="pr">Printed on: 01/12/2026 05:57 PM</div><div class="sig">Authorized Signature</div></div>
+<div class="thx">Thank you for your business</div>
+</div></div>
+</body></html>
