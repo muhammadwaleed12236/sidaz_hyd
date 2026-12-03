@@ -305,9 +305,6 @@ tfoot td:last-child{color:var(--accd)}
             $paidAmount   = (float)($sale->cash ?? 0);
             $finalPayable = $netBill - $exchangeReturnedAmount;
             $finalBal     = $previousBalance + $finalPayable - $paidAmount;
-
-            $invoiceTerms = \App\Models\Setting::get('invoice_terms', "Payment due within 30 days. Late payments may incur additional charges.");
-            $termLines = array_filter(array_map('trim', explode("\n", $invoiceTerms)));
         @endphp
 
         <div class="bot">
@@ -315,18 +312,6 @@ tfoot td:last-child{color:var(--accd)}
                 <div class="words">
                     Amount in words
                     <b>{{ $sale->total_amount_Words ?: '—' }}</b>
-                </div>
-                <div class="terms">
-                    <h3>Terms &amp; Conditions</h3>
-                    @if(count($termLines) <= 1)
-                        <p>{{ $termLines[0] ?? 'Payment due within 30 days. Late payments may incur additional charges.' }}</p>
-                    @else
-                        <ul>
-                            @foreach($termLines as $line)
-                                <li>{{ $line }}</li>
-                            @endforeach
-                        </ul>
-                    @endif
                 </div>
             </div>
 
