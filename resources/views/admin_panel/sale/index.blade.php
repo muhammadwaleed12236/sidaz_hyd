@@ -401,13 +401,6 @@
 
             initDataTable();
 
-            // Datepickers
-            $('.datepicker-custom').datepicker({
-                dateFormat: 'dd/mm/yy',
-                autoclose: true,
-                todayHighlight: true
-            });
-
             // Quick Filter Handler
             $('#quick_filter').change(function() {
                 const val = $(this).val();
