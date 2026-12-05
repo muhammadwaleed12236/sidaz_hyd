@@ -159,10 +159,25 @@
                         <input type="number" step="0.01" name="credit_limit" class="form-control px-3 py-2" id="credit_limit" placeholder="0.00" value="{{ old('credit_limit', isset($vendor) ? $vendor->credit_limit : '') }}" style="border-radius: 10px; border: 1.5px solid #cbd5e1;" />
                     </div>
                     <div class="col-md-6 mb-3">
-                        <label for="opening_balance" class="form-label fw-semibold text-dark small">Opening Balance</label>
-                        <input type="number" step="0.01" name="opening_balance" class="form-control px-3 py-2" id="opening_balance" placeholder="0.00" value="{{ old('opening_balance', isset($vendor) ? $vendor->opening_balance : '') }}" {{ isset($vendor) && $vendor->id ? 'readonly' : '' }} style="border-radius: 10px; border: 1.5px solid #cbd5e1;" />
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label for="opening_balance" class="form-label fw-semibold text-dark small mb-0">Opening Balance</label>
+                            @if(isset($vendor) && $vendor->id)
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="small text-muted">Edit:</span>
+                                <div class="form-check form-check-inline mb-0">
+                                    <input class="form-check-input" type="radio" name="edit_opening_balance" id="edit_opening_balance_off" value="0" checked>
+                                    <label class="form-check-label small" for="edit_opening_balance_off">Off</label>
+                                </div>
+                                <div class="form-check form-check-inline mb-0 me-0">
+                                    <input class="form-check-input" type="radio" name="edit_opening_balance" id="edit_opening_balance_on" value="1">
+                                    <label class="form-check-label small" for="edit_opening_balance_on">On</label>
+                                </div>
+                            </div>
+                            @endif
+                        </div>
+                        <input type="number" step="0.01" name="opening_balance" class="form-control px-3 py-2" id="opening_balance" placeholder="0.00" value="{{ old('opening_balance', isset($vendor) ? $vendor->opening_balance : '') }}" data-original="{{ isset($vendor) ? $vendor->opening_balance : '' }}" {{ isset($vendor) && $vendor->id ? 'readonly' : '' }} style="border-radius: 10px; border: 1.5px solid #cbd5e1;" />
                         @if(isset($vendor) && $vendor->id)
-                        <small class="text-muted mt-1 d-block">Opening balance cannot be modified once set.</small>
+                        <small class="text-muted mt-1 d-block" id="openingBalanceHelp">Opening balance cannot be modified once set.</small>
                         @endif
                     </div>
 
@@ -202,6 +217,19 @@
             $('#statusLabel').text('Active').removeClass('text-danger').addClass('text-success');
         } else {
             $('#statusLabel').text('Inactive').removeClass('text-success').addClass('text-danger');
+        }
+    });
+
+    // Opening Balance Edit Radio Toggle
+    $('input[name="edit_opening_balance"]').on('change', function() {
+        const $input = $('#opening_balance');
+        const $help = $('#openingBalanceHelp');
+        if ($(this).val() === '1') {
+            $input.prop('readonly', false).focus();
+            $help.text('Opening balance editing is enabled.').removeClass('text-muted').addClass('text-primary');
+        } else {
+            $input.prop('readonly', true).val($input.data('original'));
+            $help.text('Opening balance cannot be modified once set.').removeClass('text-primary').addClass('text-muted');
         }
     });
 </script>

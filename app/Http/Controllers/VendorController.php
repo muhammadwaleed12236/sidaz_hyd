@@ -79,8 +79,13 @@ class VendorController extends Controller
         ]);
 
         if ($request->id) {
-            // Update existing vendor (prevent balance update)
-            Vendor::findOrFail($request->id)->update($request->except('opening_balance'));
+            // Update existing vendor (allow opening_balance only when explicitly enabled)
+            $vendor = Vendor::findOrFail($request->id);
+            if ($request->input('edit_opening_balance') == '1') {
+                $vendor->update($request->except('edit_opening_balance'));
+            } else {
+                $vendor->update($request->except(['opening_balance', 'edit_opening_balance']));
+            }
         } else {
             // Create a new vendor and ledger entry
             $vendor = Vendor::create($request->all());
