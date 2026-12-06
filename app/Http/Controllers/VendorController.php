@@ -83,6 +83,11 @@ class VendorController extends Controller
             $vendor = Vendor::findOrFail($request->id);
             if ($request->input('edit_opening_balance') == '1') {
                 $vendor->update($request->except('edit_opening_balance'));
+                try {
+                    app(\App\Services\BalanceService::class)->syncVendorOpeningBalance($vendor);
+                } catch (\Exception $e) {
+                    \Log::error("Vendor Opening Balance Sync Error: " . $e->getMessage());
+                }
             } else {
                 $vendor->update($request->except(['opening_balance', 'edit_opening_balance']));
             }
@@ -100,21 +105,9 @@ class VendorController extends Controller
             ]);
 
             // ✅ Record Journal Entry for Opening Balance (Accounting)
-            if ($request->opening_balance > 0) {
+            if ((float) ($request->opening_balance ?? 0) != 0) {
                 try {
-                    $balanceService = app(\App\Services\BalanceService::class);
-                    $journalService = app(\App\Services\JournalEntryService::class);
-                    $apId = $balanceService->getAccountsPayableId();
-
-                    $journalService->recordEntry(
-                        $vendor,
-                        $apId,
-                        0, // Debit
-                        $request->opening_balance, // Credit (Liability)
-                        "Opening Balance",
-                        now()->format('Y-m-d'),
-                        $vendor
-                    );
+                    app(\App\Services\BalanceService::class)->syncVendorOpeningBalance($vendor);
                 } catch (\Exception $e) {
                     \Log::error("Vendor Opening Balance Journal Error: " . $e->getMessage());
                 }

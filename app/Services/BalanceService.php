@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Account;
 use App\Models\Customer;
 use App\Models\JournalEntry;
+use App\Models\Vendor;
 use App\Models\VoucherDetail;
 use App\Models\VoucherMaster;
 use Illuminate\Support\Facades\DB;
@@ -306,6 +307,57 @@ class BalanceService
             ->pluck('balance', 'party_id')
             ->map(fn ($bal) => (float) $bal)
             ->all();
+    }
+
+    /**
+     * Synchronize a vendor's Opening Balance journal entry from vendors.opening_balance.
+     */
+    public function syncVendorOpeningBalance(Vendor $vendor): void
+    {
+        $opening = round((float) ($vendor->opening_balance ?? 0), 2);
+        $expectedDebit = $opening < 0 ? abs($opening) : 0.0;
+        $expectedCredit = $opening > 0 ? $opening : 0.0;
+        $apId = $this->getAccountsPayableId();
+
+        $existingEntries = JournalEntry::where('party_type', Vendor::class)
+            ->where('party_id', $vendor->id)
+            ->where('account_id', $apId)
+            ->where('description', 'like', 'Opening Balance%')
+            ->orderBy('id')
+            ->get();
+
+        $inSync = false;
+        if ($existingEntries->count() === 1 && $opening != 0.0) {
+            $entry = $existingEntries->first();
+            $inSync = round((float) $entry->debit, 2) === $expectedDebit
+                && round((float) $entry->credit, 2) === $expectedCredit;
+        } elseif ($existingEntries->isEmpty() && $opening == 0.0) {
+            $inSync = true;
+        }
+
+        if ($inSync) {
+            return;
+        }
+
+        DB::transaction(function () use ($vendor, $existingEntries, $opening, $expectedDebit, $expectedCredit, $apId) {
+            $journalService = app(JournalEntryService::class);
+
+            foreach ($existingEntries as $entry) {
+                $journalService->reverseEntry($entry);
+            }
+
+            if ($opening != 0.0) {
+                $journalService->recordEntry(
+                    $vendor,
+                    $apId,
+                    $expectedDebit,
+                    $expectedCredit,
+                    'Opening Balance',
+                    '1999-12-31',
+                    $vendor
+                );
+            }
+        });
     }
 
     /**
