@@ -1,0 +1,699 @@
+﻿{
+    "sources": {
+        "current": "binsult1_sidaz_hyd_upd",
+        "dump1": "sidaz_restore_test",
+        "dump2": "sidaz_restore_test2"
+    },
+    "audit": {
+        "current": {
+            "database": "binsult1_sidaz_hyd_upd",
+            "tables_total": 100,
+            "views_total": 1,
+            "counts": {
+                "customers": 0,
+                "vendors": 1,
+                "sales": 8,
+                "sale_items": 1,
+                "purchases": 2,
+                "purchase_items": 2,
+                "journal_entries": 4,
+                "customer_ledgers": 0,
+                "vendor_ledgers": 1,
+                "products": 1,
+                "accounts": 3,
+                "account_heads": 0,
+                "settings": 13,
+                "users": 1,
+                "employees": "MISSING",
+                "employee_salary_structures": 0,
+                "customer_payments": 0,
+                "vendor_payments": 0,
+                "expenses": "MISSING",
+                "transports": 0,
+                "sales_officers": 0,
+                "zones": 0,
+                "warehouses": 3,
+                "categories": 7,
+                "units": 1,
+                "sale_returns": 0,
+                "purchase_returns": 0,
+                "production_requisitions": "MISSING",
+                "formulations": 0,
+                "material_stock_movements": 0,
+                "stock_adjustments": 0,
+                "stock_movements": 2,
+                "stock_transfers": 0,
+                "stocks": 0,
+                "v_stock_onhand": 1,
+                "warehouse_stocks": 1
+            },
+            "customers": {
+                "total": 0,
+                "opening_nonzero": 0,
+                "opening_sum": 0,
+                "opening_rows": []
+            },
+            "vendors": {
+                "total": 1,
+                "opening_nonzero": 0,
+                "opening_sum": 0,
+                "opening_rows": []
+            },
+            "sales_date_range": {
+                "min_date": "2026-12-08 00:00:00",
+                "max_date": "2026-12-08 00:00:00"
+            },
+            "purchases_date_range": {
+                "min_date": "2026-12-08 22:03:35",
+                "max_date": "2026-12-08 22:05:11"
+            },
+            "journal_date_range": {
+                "min_date": "2026-12-08",
+                "max_date": "2026-12-08",
+                "rows_total": 4
+            },
+            "journal_by_party_type": [
+                {
+                    "party_type": null,
+                    "c": 2
+                },
+                {
+                    "party_type": "App\\Models\\Vendor",
+                    "c": 2
+                }
+            ],
+            "inventory": {
+                "material_stock_movements": {
+                    "rows": 0,
+                    "qty_sum": 0
+                },
+                "stock_adjustments": {
+                    "rows": 0,
+                    "qty_sum": 0
+                },
+                "stock_movements": {
+                    "rows": 2,
+                    "qty_sum": 20000010
+                },
+                "stock_transfers": {
+                    "rows": 0,
+                    "qty_sum": 0
+                },
+                "stocks": {
+                    "rows": 0,
+                    "qty_sum": 0
+                },
+                "v_stock_onhand": {
+                    "rows": 1
+                },
+                "warehouse_stocks": {
+                    "rows": 1,
+                    "qty_sum": 1666668
+                }
+            },
+            "duplicates": {
+                "customers.id": [],
+                "customers.customer_id": [],
+                "vendors.id": [],
+                "vendors.name": [],
+                "sales.id": [],
+                "sales.invoice_no": [],
+                "purchases.id": [],
+                "purchases.invoice_no": [],
+                "products.id": [],
+                "products.item_code": [],
+                "journal_entries.id": []
+            },
+            "company_name": "Three Stars Medical"
+        },
+        "dump1": {
+            "database": "sidaz_restore_test",
+            "tables_total": 100,
+            "views_total": 1,
+            "counts": {
+                "customers": 4,
+                "vendors": 9,
+                "sales": 3,
+                "sale_items": 3,
+                "purchases": 0,
+                "purchase_items": 0,
+                "journal_entries": 51,
+                "customer_ledgers": 2,
+                "vendor_ledgers": 9,
+                "products": 7,
+                "accounts": 6,
+                "account_heads": 2,
+                "settings": 13,
+                "users": 1,
+                "employees": "MISSING",
+                "employee_salary_structures": 19,
+                "customer_payments": 0,
+                "vendor_payments": 0,
+                "expenses": "MISSING",
+                "transports": 0,
+                "sales_officers": 0,
+                "zones": 0,
+                "warehouses": 3,
+                "categories": 10,
+                "units": 5,
+                "sale_returns": 0,
+                "purchase_returns": 0,
+                "production_requisitions": "MISSING",
+                "formulations": 2,
+                "material_stock_movements": 36,
+                "stock_adjustments": 0,
+                "stock_movements": 5,
+                "stock_transfers": 1,
+                "stocks": 0,
+                "v_stock_onhand": 0,
+                "warehouse_stocks": 7
+            },
+            "customers": {
+                "total": 4,
+                "opening_nonzero": 1,
+                "opening_sum": 1000,
+                "opening_rows": [
+                    {
+                        "id": 1,
+                        "customer_id": "CUST-0001",
+                        "customer_name": "Waleed",
+                        "opening_balance": "1000.00"
+                    }
+                ]
+            },
+            "vendors": {
+                "total": 9,
+                "opening_nonzero": 1,
+                "opening_sum": 201200,
+                "opening_rows": [
+                    {
+                        "id": 8,
+                        "name": "Hammad Shakil Capsule",
+                        "opening_balance": "201200"
+                    }
+                ]
+            },
+            "sales_date_range": {
+                "min_date": "2026-08-31 00:00:00",
+                "max_date": "2026-09-30 00:00:00"
+            },
+            "purchases_date_range": {
+                "min_date": null,
+                "max_date": null
+            },
+            "journal_date_range": {
+                "min_date": "2026-08-22",
+                "max_date": "2026-09-30",
+                "rows_total": 51
+            },
+            "journal_by_party_type": [
+                {
+                    "party_type": null,
+                    "c": 26
+                },
+                {
+                    "party_type": "App\\Models\\Vendor",
+                    "c": 23
+                },
+                {
+                    "party_type": "App\\Models\\Customer",
+                    "c": 2
+                }
+            ],
+            "inventory": {
+                "material_stock_movements": {
+                    "rows": 36,
+                    "qty_sum": 1929802.4211
+                },
+                "stock_adjustments": {
+                    "rows": 0,
+                    "qty_sum": 0
+                },
+                "stock_movements": {
+                    "rows": 5,
+                    "qty_sum": 4058
+                },
+                "stock_transfers": {
+                    "rows": 1,
+                    "qty_sum": 200
+                },
+                "stocks": {
+                    "rows": 0,
+                    "qty_sum": 0
+                },
+                "v_stock_onhand": {
+                    "rows": 0
+                },
+                "warehouse_stocks": {
+                    "rows": 7,
+                    "qty_sum": 4058
+                }
+            },
+            "duplicates": {
+                "customers.id": [],
+                "customers.customer_id": [],
+                "vendors.id": [],
+                "vendors.name": [],
+                "sales.id": [],
+                "sales.invoice_no": [],
+                "purchases.id": [],
+                "purchases.invoice_no": [],
+                "products.id": [],
+                "products.item_code": [],
+                "journal_entries.id": []
+            },
+            "company_name": "Sidaz Pharmaceutical"
+        },
+        "dump2": {
+            "database": "sidaz_restore_test2",
+            "tables_total": 100,
+            "views_total": 1,
+            "counts": {
+                "customers": 4,
+                "vendors": 9,
+                "sales": 3,
+                "sale_items": 3,
+                "purchases": 0,
+                "purchase_items": 0,
+                "journal_entries": 51,
+                "customer_ledgers": 2,
+                "vendor_ledgers": 9,
+                "products": 7,
+                "accounts": 6,
+                "account_heads": 2,
+                "settings": 13,
+                "users": 1,
+                "employees": "MISSING",
+                "employee_salary_structures": 39,
+                "customer_payments": 0,
+                "vendor_payments": 0,
+                "expenses": "MISSING",
+                "transports": 0,
+                "sales_officers": 0,
+                "zones": 0,
+                "warehouses": 3,
+                "categories": 10,
+                "units": 5,
+                "sale_returns": 0,
+                "purchase_returns": 0,
+                "production_requisitions": "MISSING",
+                "formulations": 2,
+                "material_stock_movements": 36,
+                "stock_adjustments": 0,
+                "stock_movements": 3,
+                "stock_transfers": 0,
+                "stocks": 0,
+                "v_stock_onhand": 0,
+                "warehouse_stocks": 6
+            },
+            "customers": {
+                "total": 4,
+                "opening_nonzero": 1,
+                "opening_sum": 1000,
+                "opening_rows": [
+                    {
+                        "id": 1,
+                        "customer_id": "CUST-0001",
+                        "customer_name": "Waleed",
+                        "opening_balance": "1000.00"
+                    }
+                ]
+            },
+            "vendors": {
+                "total": 9,
+                "opening_nonzero": 1,
+                "opening_sum": 201200,
+                "opening_rows": [
+                    {
+                        "id": 8,
+                        "name": "Hammad Shakil Capsule",
+                        "opening_balance": "201200"
+                    }
+                ]
+            },
+            "sales_date_range": {
+                "min_date": "2026-08-31 00:00:00",
+                "max_date": "2026-09-30 00:00:00"
+            },
+            "purchases_date_range": {
+                "min_date": null,
+                "max_date": null
+            },
+            "journal_date_range": {
+                "min_date": "2026-08-22",
+                "max_date": "2026-09-30",
+                "rows_total": 51
+            },
+            "journal_by_party_type": [
+                {
+                    "party_type": null,
+                    "c": 26
+                },
+                {
+                    "party_type": "App\\Models\\Vendor",
+                    "c": 23
+                },
+                {
+                    "party_type": "App\\Models\\Customer",
+                    "c": 2
+                }
+            ],
+            "inventory": {
+                "material_stock_movements": {
+                    "rows": 36,
+                    "qty_sum": 1929802.4211
+                },
+                "stock_adjustments": {
+                    "rows": 0,
+                    "qty_sum": 0
+                },
+                "stock_movements": {
+                    "rows": 3,
+                    "qty_sum": 4058
+                },
+                "stock_transfers": {
+                    "rows": 0,
+                    "qty_sum": 0
+                },
+                "stocks": {
+                    "rows": 0,
+                    "qty_sum": 0
+                },
+                "v_stock_onhand": {
+                    "rows": 0
+                },
+                "warehouse_stocks": {
+                    "rows": 6,
+                    "qty_sum": 4058
+                }
+            },
+            "duplicates": {
+                "customers.id": [],
+                "customers.customer_id": [],
+                "vendors.id": [],
+                "vendors.name": [],
+                "sales.id": [],
+                "sales.invoice_no": [],
+                "purchases.id": [],
+                "purchases.invoice_no": [],
+                "products.id": [],
+                "products.item_code": [],
+                "journal_entries.id": []
+            },
+            "company_name": "Sidaz Pharmaceutical"
+        }
+    },
+    "table_set_diff": {
+        "current": [],
+        "dump1": [],
+        "dump2": []
+    },
+    "pairwise": {
+        "current_vs_dump1": {
+            "customers": {
+                "ids_in_both": 0,
+                "only_in_current": 0,
+                "only_in_dump1": 4,
+                "only_in_current_sample": [],
+                "only_in_dump1_sample": [
+                    1,
+                    2,
+                    3,
+                    4
+                ],
+                "conflicts": 0,
+                "conflict_samples": []
+            },
+            "vendors": {
+                "ids_in_both": 1,
+                "only_in_current": 0,
+                "only_in_dump1": 8,
+                "only_in_current_sample": [],
+                "only_in_dump1_sample": [
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9
+                ],
+                "conflicts": 1,
+                "conflict_samples": [
+                    {
+                        "id": 1,
+                        "current": {
+                            "id": 1,
+                            "name": "moiz",
+                            "opening_balance": "0"
+                        },
+                        "dump1": {
+                            "id": 1,
+                            "name": "MSK",
+                            "opening_balance": null
+                        }
+                    }
+                ]
+            },
+            "sales": {
+                "ids_in_both": 3,
+                "only_in_current": 5,
+                "only_in_dump1": 0,
+                "only_in_current_sample": [
+                    2,
+                    3,
+                    6,
+                    7,
+                    8
+                ],
+                "only_in_dump1_sample": [],
+                "conflicts": 2,
+                "conflict_samples": [
+                    {
+                        "id": 4,
+                        "current": {
+                            "id": 4,
+                            "invoice_no": "INV-0004"
+                        },
+                        "dump1": {
+                            "id": 4,
+                            "invoice_no": "INV-0002"
+                        }
+                    },
+                    {
+                        "id": 5,
+                        "current": {
+                            "id": 5,
+                            "invoice_no": "INV-0005"
+                        },
+                        "dump1": {
+                            "id": 5,
+                            "invoice_no": "INV-0003"
+                        }
+                    }
+                ]
+            },
+            "purchases": {
+                "ids_in_both": 0,
+                "only_in_current": 2,
+                "only_in_dump1": 0,
+                "only_in_current_sample": [
+                    1,
+                    2
+                ],
+                "only_in_dump1_sample": [],
+                "conflicts": 0,
+                "conflict_samples": []
+            },
+            "products": {
+                "ids_in_both": 1,
+                "only_in_current": 0,
+                "only_in_dump1": 6,
+                "only_in_current_sample": [],
+                "only_in_dump1_sample": [
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7
+                ],
+                "conflicts": 0,
+                "conflict_samples": []
+            }
+        },
+        "current_vs_dump2": {
+            "customers": {
+                "ids_in_both": 0,
+                "only_in_current": 0,
+                "only_in_dump2": 4,
+                "only_in_current_sample": [],
+                "only_in_dump2_sample": [
+                    1,
+                    2,
+                    3,
+                    4
+                ],
+                "conflicts": 0,
+                "conflict_samples": []
+            },
+            "vendors": {
+                "ids_in_both": 1,
+                "only_in_current": 0,
+                "only_in_dump2": 8,
+                "only_in_current_sample": [],
+                "only_in_dump2_sample": [
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9
+                ],
+                "conflicts": 1,
+                "conflict_samples": [
+                    {
+                        "id": 1,
+                        "current": {
+                            "id": 1,
+                            "name": "moiz",
+                            "opening_balance": "0"
+                        },
+                        "dump2": {
+                            "id": 1,
+                            "name": "MSK",
+                            "opening_balance": null
+                        }
+                    }
+                ]
+            },
+            "sales": {
+                "ids_in_both": 3,
+                "only_in_current": 5,
+                "only_in_dump2": 0,
+                "only_in_current_sample": [
+                    2,
+                    3,
+                    6,
+                    7,
+                    8
+                ],
+                "only_in_dump2_sample": [],
+                "conflicts": 2,
+                "conflict_samples": [
+                    {
+                        "id": 4,
+                        "current": {
+                            "id": 4,
+                            "invoice_no": "INV-0004"
+                        },
+                        "dump2": {
+                            "id": 4,
+                            "invoice_no": "INV-0002"
+                        }
+                    },
+                    {
+                        "id": 5,
+                        "current": {
+                            "id": 5,
+                            "invoice_no": "INV-0005"
+                        },
+                        "dump2": {
+                            "id": 5,
+                            "invoice_no": "INV-0003"
+                        }
+                    }
+                ]
+            },
+            "purchases": {
+                "ids_in_both": 0,
+                "only_in_current": 2,
+                "only_in_dump2": 0,
+                "only_in_current_sample": [
+                    1,
+                    2
+                ],
+                "only_in_dump2_sample": [],
+                "conflicts": 0,
+                "conflict_samples": []
+            },
+            "products": {
+                "ids_in_both": 1,
+                "only_in_current": 0,
+                "only_in_dump2": 6,
+                "only_in_current_sample": [],
+                "only_in_dump2_sample": [
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7
+                ],
+                "conflicts": 0,
+                "conflict_samples": []
+            }
+        },
+        "dump1_vs_dump2": {
+            "customers": {
+                "ids_in_both": 4,
+                "only_in_dump1": 0,
+                "only_in_dump2": 0,
+                "only_in_dump1_sample": [],
+                "only_in_dump2_sample": [],
+                "conflicts": 0,
+                "conflict_samples": []
+            },
+            "vendors": {
+                "ids_in_both": 9,
+                "only_in_dump1": 0,
+                "only_in_dump2": 0,
+                "only_in_dump1_sample": [],
+                "only_in_dump2_sample": [],
+                "conflicts": 0,
+                "conflict_samples": []
+            },
+            "sales": {
+                "ids_in_both": 3,
+                "only_in_dump1": 0,
+                "only_in_dump2": 0,
+                "only_in_dump1_sample": [],
+                "only_in_dump2_sample": [],
+                "conflicts": 0,
+                "conflict_samples": []
+            },
+            "purchases": {
+                "ids_in_both": 0,
+                "only_in_dump1": 0,
+                "only_in_dump2": 0,
+                "only_in_dump1_sample": [],
+                "only_in_dump2_sample": [],
+                "conflicts": 0,
+                "conflict_samples": []
+            },
+            "products": {
+                "ids_in_both": 7,
+                "only_in_dump1": 0,
+                "only_in_dump2": 0,
+                "only_in_dump1_sample": [],
+                "only_in_dump2_sample": [],
+                "conflicts": 0,
+                "conflict_samples": []
+            }
+        }
+    },
+    "completeness": {
+        "current": {
+            "business_rows": 23
+        },
+        "dump1": {
+            "business_rows": 94
+        },
+        "dump2": {
+            "business_rows": 94
+        }
+    }
+}

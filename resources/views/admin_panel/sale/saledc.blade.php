@@ -5,439 +5,414 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Delivery Challan - {{ $sale->id }}</title>
-    <!-- Use Bootstrap for grid and utilities -->
-   <link href="{{ asset('assets/vendors/bootstrap5/css/bootstrap.min.css') }}" rel="stylesheet">
     <style>
-        :root {
-            --primary-color: #2c3e50;
-            --accent-color: #3498db;
-            --border-color: #bdc3c7;
-            --text-color: #2c3e50;
+        @page {
+            size: A4;
+            margin: 8mm;
         }
+
+        * { box-sizing: border-box; }
 
         body {
-            background-color: #f8f9fa;
-            color: var(--text-color);
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            font-size: 12px;
-            /* Reduced base font size */
+            font-size: 11px;
+            color: #1b3d6d;
+            background: #eef2f7;
+            margin: 0;
+            padding: 0;
         }
 
-        .invoice-container {
-            max-width: 210mm;
-            margin: 10px auto;
-            background: #fff;
-            padding: 20px;
-            /* Reduced padding */
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+        .dc-container {
+            width: 210mm;
             min-height: 297mm;
-            position: relative;
-        }
-
-        .company-info {
-            text-align: center;
-            margin-bottom: 20px;
-        }
-
-        .company-name {
-            font-size: 22px;
-            /* Reduced */
-            font-weight: bold;
-            color: var(--primary-color);
-            margin-bottom: 2px;
-        }
-
-        .invoice-title {
-            text-align: center;
-            font-size: 18px;
-            /* Reduced */
-            font-weight: bold;
-            text-transform: uppercase;
-            color: var(--accent-color);
-            margin: 15px 0 10px 0;
-            letter-spacing: 2px;
-        }
-
-        .info-box {
-            border: 1px solid var(--border-color);
-            padding: 8px;
-            /* Reduced padding */
-            height: 100%;
-            border-radius: 4px;
-            background-color: #fff;
-        }
-
-        .info-box-header {
-            font-weight: bold;
-            border-bottom: 1px solid var(--border-color);
-            margin-bottom: 4px;
-            padding-bottom: 2px;
-            color: var(--primary-color);
-            font-size: 11px;
-            text-transform: uppercase;
-        }
-
-        .info-label {
-            font-weight: 600;
-            color: #555;
-            min-width: 70px;
-            display: inline-block;
-        }
-
-        .invoice-table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 15px;
-        }
-
-        .invoice-table th {
-            background-color: var(--primary-color);
-            color: #fff;
-            text-transform: uppercase;
-            font-size: 11px;
-            padding: 6px 4px;
-            /* Reduced padding */
-            border: 1px solid var(--primary-color);
-        }
-
-        .invoice-table td {
-            border: 1px solid var(--border-color);
-            padding: 4px 6px;
-            /* Reduced padding */
-            vertical-align: middle;
-            font-size: 12px;
-        }
-
-        .invoice-table tbody tr:nth-of-type(even) {
-            background-color: #f8f9fa;
-        }
-
-        .text-end {
-            text-align: right;
-        }
-
-        .text-center {
-            text-align: center;
-        }
-
-        .footer-section {
-            margin-top: 20px;
-            border-top: 2px solid var(--primary-color);
-            padding-top: 10px;
-        }
-
-        .terms-box {
-            font-size: 11px;
-            color: #666;
-        }
-
-        .terms-box ul {
-            padding-left: 20px;
-            margin-bottom: 0;
-        }
-
-        .terms-box li {
-            margin-bottom: 2px;
-        }
-
-        .totals-table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 12px;
-        }
-
-        .totals-table td {
-            padding: 4px 8px;
-            /* Reduced padding */
-            border-bottom: 1px solid #eee;
-        }
-
-        .totals-table .total-row td {
-            border-top: 2px solid var(--primary-color);
-            font-weight: bold;
-            font-size: 14px;
-            color: var(--primary-color);
-        }
-
-        .signature-area {
-            margin-top: 40px;
-            border-top: 1px solid #000;
-            width: 180px;
-            text-align: center;
-            padding-top: 5px;
-        }
-
-        .print-btn-container {
-            position: fixed;
-            top: 20px;
-            right: 20px;
-            z-index: 1000;
+            margin: 10px auto;
+            padding: 10mm;
+            background: #fff;
+            box-shadow: 0 4px 18px rgba(0, 0, 0, .12);
         }
 
         @media print {
-            body {
-                background: #fff;
+            body { background: #fff; }
+            .dc-container {
+                width: 100%;
                 margin: 0;
                 padding: 0;
-            }
-
-            .invoice-container {
-                width: 100%;
-                max-width: 100%;
-                margin: 0;
-                padding: 10px;
                 box-shadow: none;
-                border: none;
-                min-height: auto;
             }
+            .no-print { display: none !important; }
+        }
 
-            .print-btn-container {
-                display: none;
-            }
+        .no-print {
+            position: fixed;
+            top: 14px;
+            right: 14px;
+            z-index: 1000;
+        }
 
-            .no-print {
-                display: none;
-            }
+        /* Header */
+        .header-table { width: 100%; border-collapse: collapse; }
+        .header-table td { vertical-align: middle; padding: 0; }
 
-            @page {
-                margin: 5mm;
-            }
+        .logo-cell { width: 78px; }
+
+        .title-cell { padding-left: 10px !important; }
+
+        .company-name {
+            font-size: 23px;
+            font-weight: 800;
+            color: #1b3d6d;
+            letter-spacing: .5px;
+            line-height: 1.05;
+        }
+
+        .company-sub {
+            font-size: 9.5px;
+            font-weight: 700;
+            color: #1b3d6d;
+            margin-top: 2px;
+        }
+
+        .company-addr {
+            font-size: 9px;
+            color: #1b3d6d;
+            margin-top: 2px;
+            display: flex;
+            align-items: center;
+            gap: 3px;
+        }
+
+        .no-cell { width: 90px; text-align: right; }
+
+        .no-badge {
+            display: inline-block;
+            border: 1.5px solid #1b3d6d;
+            border-radius: 14px;
+            padding: 3px 12px;
+            font-size: 12px;
+            font-weight: 700;
+            color: #1b3d6d;
+        }
+
+        /* Banner */
+        .banner {
+            position: relative;
+            margin: 10px 0 8px;
+            background: #16386a;
+            color: #fff;
+            text-align: center;
+            font-size: 17px;
+            font-weight: 800;
+            letter-spacing: 3px;
+            padding: 6px 0;
+            overflow: hidden;
+        }
+
+        .banner::before,
+        .banner::after {
+            content: "";
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 90px;
+            background: repeating-linear-gradient(60deg,
+                    transparent 0 5px,
+                    rgba(255, 255, 255, .9) 5px 7px);
+        }
+
+        .banner::before { left: 0; }
+        .banner::after { right: 0; }
+
+        .banner span { position: relative; z-index: 2; }
+
+        /* Info box */
+        .info-box {
+            background: #e2eefa;
+            border: 1.5px solid #9db9dd;
+            border-radius: 6px;
+            padding: 7px 10px;
+            margin-bottom: 8px;
+        }
+
+        .info-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 5px 26px;
+        }
+
+        .info-item,
+        .foot-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 10.5px;
+            font-weight: 700;
+            color: #1b3d6d;
+        }
+
+        .lbl { white-space: nowrap; }
+
+        .fill {
+            flex: 1;
+            border-bottom: 1.4px solid #1b3d6d;
+            height: 13px;
+            font-weight: 600;
+            padding: 0 3px;
+            line-height: 12px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* Table */
+        .table-wrap { position: relative; }
+
+        .watermark {
+            position: absolute;
+            inset: 34px 0 30px 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 0;
+            pointer-events: none;
+            opacity: .10;
+        }
+
+        table.dc-table {
+            width: 100%;
+            border-collapse: collapse;
+            position: relative;
+            z-index: 1;
+            font-size: 10px;
+            table-layout: fixed;
+        }
+
+        table.dc-table th,
+        table.dc-table td {
+            border: 1.4px solid #2c5aa0;
+            padding: 5px 4px;
+            text-align: center;
+            color: #1b3d6d;
+        }
+
+        table.dc-table th {
+            background: #1f4e8c;
+            color: #fff;
+            font-weight: 700;
+            font-size: 10px;
+        }
+
+        table.dc-table td { background: transparent; height: 22px; }
+
+        table.dc-table td.desc { text-align: left; padding-left: 6px; }
+
+        table.dc-table td.sno { width: 42px; }
+
+        .total-row td {
+            background: #d7e6f8 !important;
+            font-weight: 800;
+            text-align: center;
+            letter-spacing: 1px;
+            height: 24px;
+        }
+
+        /* Footer */
+        .footer-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 6px 20px;
+            margin-top: 12px;
+        }
+
+        .foot-item .fill { min-width: 40px; }
+
+        .time-item { display: flex; flex-direction: column; gap: 5px; }
+
+        .sign-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-top: 16px;
+        }
+
+        .sign-line {
+            flex: 1;
+            border-top: 1.5px solid #1b3d6d;
+        }
+
+        .sign-pill {
+            background: #cfe0f5;
+            border: 1.5px solid #1b3d6d;
+            border-radius: 18px;
+            padding: 5px 26px;
+            font-size: 13px;
+            font-weight: 800;
+            color: #1b3d6d;
+            white-space: nowrap;
         }
     </style>
 </head>
 
 <body>
 
-    <!-- Print Button -->
-    <div class="print-btn-container">
-        <button onclick="window.print()" class="btn btn-primary btn-sm shadow">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor"
-                class="bi bi-printer-fill me-2" viewBox="0 0 16 16">
-                <path
-                    d="M0 9a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V9zm4-6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2H4V3z" />
-                <path d="M2.5 14.5A1.5 1.5 0 0 1 1 13V9a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v4a1.5 1.5 0 0 1-1.5 1.5h-13z" />
-            </svg>
-            Print
-        </button>
-        <a href="{{ route('sale.index') }}" class="btn btn-secondary btn-sm shadow ms-2">Back</a>
+    <div class="no-print">
+        <button onclick="window.print()" style="background:#1f4e8c;color:#fff;border:none;border-radius:5px;padding:7px 14px;font-size:12px;font-weight:700;cursor:pointer;">&#128424; Print DC</button>
+        <a href="{{ route('sale.index') }}" style="background:#e2e8f0;color:#1b3d6d;border:1px solid #9db9dd;border-radius:5px;padding:7px 14px;font-size:12px;font-weight:700;text-decoration:none;margin-left:6px;">&#8592; Back</a>
     </div>
 
-    <div class="invoice-container">
-        <!-- Company Header -->
-        <div class="company-info">
-            <div class="company-name">{{ \App\Models\Setting::get('company_name', 'prowave technogies') }}</div>
-            <div style="font-size: 12px;">{{ \App\Models\Setting::get('company_address', 'Hyderabad') }}</div>
-        </div>
+    <div class="dc-container">
 
-        <div class="invoice-title">Delivery Challan</div>
-
-        <!-- Info Grid -->
-        <div class="row g-2 mb-2">
-            <!-- Left Box: Customer Info -->
-            <div class="col-4">
-                <div class="info-box">
-                    <div class="info-box-header">Deliver To</div>
-                    <div
-                        style="font-size: 13px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                        {{ $sale->walkin_name ?? ($sale->customer_relation->customer_name ?? 'Walking Customer') }}
+        <!-- Header -->
+        <table class="header-table">
+            <tr>
+                <td class="logo-cell">
+                    <svg viewBox="0 0 100 100" width="72" height="72" fill="none" stroke="#1b3d6d" stroke-width="5">
+                        <circle cx="50" cy="28" r="20" />
+                        <circle cx="72" cy="50" r="20" />
+                        <circle cx="50" cy="72" r="20" />
+                        <circle cx="28" cy="50" r="20" />
+                        <circle cx="50" cy="50" r="7" />
+                    </svg>
+                </td>
+                <td class="title-cell">
+                    <div class="company-name">SIDAZ HEALTH FOODS</div>
+                    <div class="company-sub">A Project of Sidaz International (Private) Limited</div>
+                    <div class="company-addr">
+                        <svg viewBox="0 0 24 24" width="9" height="9" fill="#1b3d6d">
+                            <path d="M12 2C8.1 2 5 5.1 5 9c0 5.3 7 13 7 13s7-7.7 7-13c0-3.9-3.1-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" />
+                        </svg>
+                        A-85, Sindh Small Industrial Estate, Hyderabad, Sindh.
                     </div>
-                    <div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px;">
-                        {{ $sale->customer_relation->address ?? '' }}</div>
-                    <div class="text-muted small" style="font-size: 11px;">
-                        Mob: {{ $sale->customer_relation->mobile ?? '' }}
-                    </div>
-                </div>
-            </div>
-
-            <!-- Middle Box: Details -->
-            <div class="col-4">
-                <div class="info-box">
-                    <div class="info-box-header">Details</div>
-                    <div><span class="info-label">Type:</span> {{ $sale->sale_status ?? 'Delivery' }}</div>
-                </div>
-            </div>
-
-            <!-- Right Box: Invoice Specifics -->
-            <div class="col-4">
-                <div class="info-box">
-                    <div class="info-box-header">Reference</div>
-                    <div><span class="info-label">DC #:</span> <strong>{{ $sale->invoice_no }}</strong></div>
-                    <div><span class="info-label">Date:</span> {{ $sale->created_at->format('d/m/Y') }}</div>
-                    @if($sale->reference)
-                    <div style="margin-top:4px; padding-top:4px; border-top:1px dashed #ddd;">
-                        <span class="info-label" style="display:block; margin-bottom:2px;">Remarks:</span>
-                        <span style="font-size:11px; color:#333;">{{ $sale->reference }}</span>
-                    </div>
-                    @endif
-                </div>
-            </div>
-        </div>
-
-        <!-- Remarks -->
-        @if ($sale->return_note)
-            <div class="row mb-2">
-                <div class="col-12">
-                    <div class="info-box"
-                        style="min-height: auto; padding: 4px 8px; background-color: #f1f5f9; font-style: italic;">
-                        <strong>Note:</strong> {{ $sale->return_note }}
-                    </div>
-                </div>
-            </div>
-        @endif
-
-        <!-- Table -->
-        <table class="invoice-table">
-            <thead>
-                <tr>
-                    <th class="text-start" style="width: 55%">Description</th>
-                    <th class="text-center" style="width: 20%">Shipped</th>
-                    <th class="text-center" style="width: 25%">UOM</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach ($saleItems as $item)
-                    @php
-                        // Get dimensions from database
-                        $height = $item['height'] ?? 0;
-                        $width = $item['width'] ?? 0;
-
-                        // Calculate m² per piece and per box
-                        $m2PerPiece = $height > 0 && $width > 0 ? ($height * $width) / 10000 : 0;
-                        $piecesPerBox = (int)($item['pieces_per_box'] ?? 1);
-                        if ($piecesPerBox <= 0) $piecesPerBox = 1;
-                        $m2PerBox = $m2PerPiece * $piecesPerBox;
-
-                        // Calculate boxes and loose pieces
-                        $totalPieces = (int) $item['total_pieces'];
-                        $boxes = floor($totalPieces / $piecesPerBox);
-                        $loosePieces = $totalPieces % $piecesPerBox;
-
-                        // Total M2 for line
-                        $totalM2Line = $m2PerPiece * $totalPieces;
-                        // Use size_mode directly from item if available (from DB), else fallback
-                        $sizeMode = $item['size_mode'] ?? 'std';
-                    @endphp
-                    <tr>
-                        <td class="text-start">
-                            <div style="font-weight: bold; font-size: 12px; margin-bottom: 2px;">
-                                {{ $item['item_name'] }}
-                                @if (!empty($item['item_code']))
-                                    <span class="text-muted fw-normal ms-1"
-                                        style="font-size: 11px;">({{ $item['item_code'] }})</span>
-                                @endif
-                            </div>
-
-                            <div style="font-size: 11px; color: #555; line-height: 1.2;">
-                                @if (!empty($item['color']))
-                                    @php
-                                        $validColors = array_filter($item['color'], function($c) { return $c !== '{' && trim($c) !== ''; });
-                                    @endphp
-                                    @if(count($validColors) > 0)
-                                        <span class="badge bg-light text-dark border p-1"
-                                            style="font-size: 9px; line-height:1;">
-                                            @foreach ($validColors as $clr)
-                                                {{ $clr }}
-                                            @endforeach
-                                        </span>
-                                    @endif
-                                @endif
-
-                                @if ($sizeMode == 'by_size')
-                                    <span class='d-inline-block ms-1'>
-                                        @if ($height > 0 && $width > 0)
-                                            Dims: {{ number_format($width, 0) }}x{{ number_format($height, 0) }}
-                                        @endif
-                                    </span>
-                                @endif
-
-                                <span class="d-inline-block ms-1">
-                                    PACKTEST: {{ $piecesPerBox }} pcs | {{ number_format($m2PerBox, 4) }} m²
-                                </span>
-                            </div>
-                        </td>
-
-                        <td class="text-center" style="vertical-align: middle;">
-                            <div style="font-weight: bold; color: #2c3e50;">
-                                @if ($sizeMode == 'by_pieces')
-                                    {{ $totalPieces }} Pcs
-                                @else
-                                    @if ($boxes > 0 && $loosePieces > 0)
-                                        {{ $boxes }} {{ $sizeMode == 'by_cartons' ? 'Carton' : 'Box' }} +
-                                        {{ $loosePieces }} Pc
-                                    @elseif ($boxes > 0)
-                                        {{ $boxes }} {{ $sizeMode == 'by_cartons' ? 'Carton' : 'Box' }}
-                                    @else
-                                        {{ $loosePieces }} Pcs
-                                    @endif
-                                @endif
-                            </div>
-                            <small class="text-muted" style="font-size: 10px;">({{ $totalPieces }} pcs)</small>
-                        </td>
-
-                        <td class="text-center" style="vertical-align: middle;">
-                            @if ($sizeMode == 'by_pieces')
-                            <span class="fw-bold">
-                            Pieces
-                        </span> 
-                            @elseif ($sizeMode == 'by_cartons')
-                            <span class="fw-bold">
-                            Cartons
-                        </span> 
-                            @elseif ($sizeMode == 'by_size')
-                            <span class="fw-bold">
-                                    {{ number_format($totalM2Line, 4) }}
-                                </span> m²
-                                @endif
-                        </td>
-                    </tr>
-                @endforeach
-            </tbody>
+                </td>
+                <td class="no-cell">
+                    <div class="no-badge">No. {{ $sale->id }}</div>
+                </td>
+            </tr>
         </table>
 
-        <!-- Footer -->
-        <div class="row mt-2">
-            <div class="col-7">
-                <div class="terms-box pt-2">
-                    <p class="fw-bold mb-1">Terms & Conditions:</p>
-                    <ul style="font-size: 10px;">
-                        @php
-                            $dcTerms = \App\Models\Setting::get('invoice_terms', "Please check items upon delivery.\nThis is a Delivery Challan, not a final invoice.\nSign and stamp to confirm receipt of goods in good condition.");
-                            $termLines = explode("\n", $dcTerms);
-                        @endphp
-                        @foreach($termLines as $line)
-                            @if(trim($line))
-                                <li>{{ trim($line) }}</li>
-                            @endif
-                        @endforeach
-                    </ul>
+        <!-- Banner -->
+        <div class="banner"><span>DELIVERY CHALLAN</span></div>
+
+        <!-- Info box -->
+        <div class="info-box">
+            <div class="info-grid">
+                <div class="info-item">
+                    <svg viewBox="0 0 24 24" width="11" height="11" fill="#1b3d6d">
+                        <path d="M9 2h6a2 2 0 0 1 2 2v1h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2V4a2 2 0 0 1 2-2zm0 2v2h6V4H9z" />
+                    </svg>
+                    <span class="lbl">DC No. :</span>
+                    <span class="fill">{{ $sale->invoice_no }}</span>
                 </div>
-
-                <div class="mt-4 pt-2">
-                    <div class="d-flex justify-content-between" style="width: 700px;">
-                        <div>
-                            <div class="signature-area">
-                                Authorized Signature
-                            </div>
-                        </div>
-                        <div>
-                            <div class="signature-area">
-                                Receiver's Signature
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="small text-muted mt-1" style="font-size: 10px;">
-                        Printed on: {{ date('d/m/Y h:i A') }}
-                    </div>
+                <div class="info-item">
+                    <svg viewBox="0 0 24 24" width="11" height="11" fill="#1b3d6d">
+                        <path d="M7 2v2H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2H7zm-2 6h14v11H5V8z" />
+                    </svg>
+                    <span class="lbl">Date :</span>
+                    <span class="fill">{{ $sale->created_at->format('d/m/Y') }}</span>
                 </div>
-            </div>
-
-            <div class="col-5">
-                <!-- No totals for DC -->
+                <div class="info-item">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="#1b3d6d">
+                        <path d="M1 4h11v9h-1a3 3 0 0 1-5.6 0H7a3 3 0 0 1-5.6 0H1V4zm12 3h3.5l3.5 3.5V13h-1a3 3 0 0 1-5.6 0H13V7z" />
+                    </svg>
+                    <span class="lbl">Vehicle No. :</span>
+                    <span class="fill"></span>
+                </div>
+                <div class="info-item">
+                    <svg viewBox="0 0 24 24" width="11" height="11" fill="#1b3d6d">
+                        <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4 0-8 2-8 5v1h16v-1c0-3-4-5-8-5z" />
+                    </svg>
+                    <span class="lbl">Deliver To :</span>
+                    <span class="fill">{{ $sale->walkin_name ?? ($sale->customer_relation->customer_name ?? 'Walk-in Customer') }}</span>
+                </div>
             </div>
         </div>
 
+        <!-- Table -->
+        <div class="table-wrap">
+            <div class="watermark">
+                <svg viewBox="0 0 100 100" width="300" height="300" fill="none" stroke="#1b3d6d" stroke-width="4">
+                    <circle cx="50" cy="28" r="20" />
+                    <circle cx="72" cy="50" r="20" />
+                    <circle cx="50" cy="72" r="20" />
+                    <circle cx="28" cy="50" r="20" />
+                    <circle cx="50" cy="50" r="7" />
+                </svg>
+            </div>
+            <table class="dc-table">
+                <thead>
+                    <tr>
+                        <th style="width: 7%">S. No.</th>
+                        <th style="width: 33%">Item Description</th>
+                        <th style="width: 18%">Pack Size</th>
+                        <th style="width: 15%">Quantity</th>
+                        <th style="width: 12%">Unit</th>
+                        <th style="width: 15%">Purpose</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @php
+                        $items = is_array($saleItems) ? $saleItems : $saleItems->all();
+                    @endphp
+                    @for ($i = 0; $i < 8; $i++)
+                        @php $row = $items[$i] ?? null; @endphp
+                        <tr>
+                            <td class="sno">{{ $i + 1 }}</td>
+                            <td class="desc">{{ $row['item_name'] ?? '' }}</td>
+                            <td></td>
+                            <td></td>
+                            <td></td>
+                            <td></td>
+                        </tr>
+                    @endfor
+                    <tr class="total-row">
+                        <td colspan="6">TOTAL :</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Footer -->
+        <div class="footer-grid">
+            <div class="foot-item">
+                <svg viewBox="0 0 24 24" width="11" height="11" fill="#1b3d6d">
+                    <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4 0-8 2-8 5v1h16v-1c0-3-4-5-8-5z" />
+                </svg>
+                <span class="lbl">Driver Name :</span>
+                <span class="fill"></span>
+            </div>
+            <div class="foot-item">
+                <svg viewBox="0 0 24 24" width="11" height="11" fill="#1b3d6d">
+                    <path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z" />
+                </svg>
+                <span class="lbl">Security Name :</span>
+                <span class="fill"></span>
+            </div>
+            <div class="time-item">
+                <div class="foot-item">
+                    <svg viewBox="0 0 24 24" width="11" height="11" fill="#1b3d6d">
+                        <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 10V6h-2v7l5 3 1-1.7-4-2.3z" />
+                    </svg>
+                    <span class="lbl">Time In :</span>
+                    <span class="fill"></span>
+                </div>
+                <div class="foot-item">
+                    <svg viewBox="0 0 24 24" width="11" height="11" fill="#1b3d6d">
+                        <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 10V6h-2v7l5 3 1-1.7-4-2.3z" />
+                    </svg>
+                    <span class="lbl">Time Out :</span>
+                    <span class="fill"></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Sign pill -->
+        <div class="sign-row">
+            <span class="sign-line"></span>
+            <span class="sign-pill">Sender's Name &amp; Sign</span>
+            <span class="sign-line"></span>
+        </div>
+
     </div>
+
 </body>
 
 </html>
