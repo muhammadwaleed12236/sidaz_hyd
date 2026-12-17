@@ -1380,13 +1380,21 @@ class ProductController extends Controller
             ->latest()
             ->first();
 
+        $formatQty = static function ($val): string {
+            $str = (string) ($val ?? '0');
+            if (str_contains($str, '.')) {
+                $str = rtrim(rtrim($str, '0'), '.');
+            }
+            return $str === '' ? '0' : $str;
+        };
+
         $existingRawMaterials = [];
         if ($formulation && $formulation->rawMaterials) {
             foreach ($formulation->rawMaterials as $frm) {
                 $rm = $frm->rawMaterial;
                 $existingRawMaterials[] = [
                     'raw_material_id' => $frm->raw_material_id,
-                    'quantity' => (float) $frm->quantity,
+                    'quantity' => $formatQty($frm->quantity),
                     'unit_id' => $frm->unit_id ?? ($rm->unit_id ?? null),
                     'unit_name' => $frm->unit->name ?? ($rm->unit->name ?? 'Unit'),
                     'notes' => $frm->notes ?? '',
@@ -1401,7 +1409,7 @@ class ProductController extends Controller
                 $pm = $fpm->packagingMaterial;
                 $existingPackagingMaterials[] = [
                     'packaging_material_id' => $fpm->packaging_material_id,
-                    'quantity' => (float) $fpm->quantity,
+                    'quantity' => $formatQty($fpm->quantity),
                     'notes' => $fpm->notes ?? '',
                     'price' => (float) ($pm->price ?? 0),
                 ];

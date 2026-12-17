@@ -1220,7 +1220,7 @@
                         </div>
                         <div class="col-md-2">
                             <label class="form-label-pro" style="font-size: 0.68rem;">Batch Qty</label>
-                            <input type="number" step="0.0001" name="rm_quantity[]" class="form-control-pro font-weight-bold rm-qty" placeholder="0.00" value="${initialQty !== null ? initialQty : ''}" oninput="calculateLiveCosting()">
+                            <input type="number" step="any" name="rm_quantity[]" class="form-control-pro font-weight-bold rm-qty" placeholder="0.00" value="${initialQty !== null ? initialQty : ''}" oninput="calculateLiveCosting()">
                         </div>
                         <div class="col-md-2">
                             <label class="form-label-pro" style="font-size: 0.68rem;">Unit</label>

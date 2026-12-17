@@ -192,8 +192,8 @@
         /* STRICT BLACK & WHITE PRINT STYLES */
         @media print {
             @page {
-                size: landscape;
-                margin: 8mm 6mm 8mm 6mm;
+                size: A4 portrait;
+                margin: 5mm 4mm 5mm 4mm;
             }
 
             /* 1. HIDE ALL NAVIGATION, HEADER, ICONS (Bell, Profile, Menu), FOOTER, AND BUTTONS */
@@ -264,70 +264,111 @@
 
             .sheet-company-title {
                 color: #000000 !important;
-                font-size: 15pt !important;
+                font-size: 12pt !important;
                 font-weight: 900 !important;
-                margin-bottom: 2px !important;
+                margin-bottom: 1px !important;
+                line-height: 1.1 !important;
             }
 
             .sheet-sub-title {
                 color: #000000 !important;
-                font-size: 10.5pt !important;
+                font-size: 8.5pt !important;
                 font-weight: 800 !important;
-                margin-bottom: 3px !important;
+                margin-bottom: 1px !important;
+                line-height: 1.1 !important;
             }
 
             .sheet-meta-text {
                 color: #000000 !important;
-                font-size: 8pt !important;
+                font-size: 6.8pt !important;
                 font-weight: 500 !important;
             }
 
-            /* Black & White KPI Summary Boxes */
+            .sheet-header-block {
+                margin-bottom: 4px !important;
+                padding-bottom: 3px !important;
+            }
+
+            /* Black & White KPI Summary Boxes - Single Compact Row */
+            .kpi-summary-row {
+                margin-bottom: 4px !important;
+                --bs-gutter-x: 4px !important;
+                --bs-gutter-y: 4px !important;
+            }
+
+            .kpi-summary-row > div {
+                flex: 0 0 16.666667% !important;
+                max-width: 16.666667% !important;
+                width: 16.666667% !important;
+            }
+
             .kpi-summary-box {
                 background: #ffffff !important;
                 border: 1px solid #000000 !important;
-                border-radius: 3px !important;
-                padding: 3px 5px !important;
+                border-radius: 2px !important;
+                padding: 2px 3px !important;
             }
 
             .kpi-summary-box .kpi-label {
                 color: #000000 !important;
-                font-size: 6.5pt !important;
+                font-size: 5.2pt !important;
                 font-weight: 800 !important;
+                margin-bottom: 1px !important;
+                line-height: 1.1 !important;
             }
 
             .kpi-summary-box .kpi-val {
                 color: #000000 !important;
-                font-size: 9.5pt !important;
+                font-size: 7.5pt !important;
                 font-weight: 900 !important;
+                line-height: 1.1 !important;
             }
 
-            /* Crisp 100% Solid Black Table Borders & Black Font */
+            /* Crisp 100% Solid Black Table Borders & Compact Portrait Sizing */
+            .table-responsive {
+                overflow: visible !important;
+            }
+
             .salary-table {
                 width: 100% !important;
+                table-layout: fixed !important;
                 border-collapse: collapse !important;
-                border: 1.5px solid #000000 !important;
+                border: 1px solid #000000 !important;
                 background: #ffffff !important;
-                margin-top: 6px !important;
+                margin-top: 3px !important;
             }
 
             .salary-table th {
                 background-color: #ffffff !important;
                 color: #000000 !important;
                 font-weight: 900 !important;
-                font-size: 7.5pt !important;
-                padding: 4px 3px !important;
+                font-size: 5.5pt !important;
+                padding: 2px 1.5px !important;
                 border: 1px solid #000000 !important;
-                border-bottom: 2px solid #000000 !important;
+                border-bottom: 1.5px solid #000000 !important;
                 text-align: center !important;
+                white-space: normal !important;
+                line-height: 1.1 !important;
+                word-wrap: break-word !important;
             }
 
             .salary-table td {
                 background-color: #ffffff !important;
                 color: #000000 !important;
-                font-size: 8pt !important;
-                padding: 3.5px 3px !important;
+                font-size: 6pt !important;
+                padding: 1.5px 2px !important;
                 border: 1px solid #000000 !important;
+                line-height: 1.15 !important;
+                word-wrap: break-word !important;
+            }
+
+            .salary-table td .emp-desig {
+                font-size: 5pt !important;
+                line-height: 1.1 !important;
+            }
+
+            .salary-table td .att-days {
+                font-size: 5pt !important;
             }
 
             .salary-table tbody tr:nth-child(even),
@@ -340,11 +381,11 @@
                 background-color: #ffffff !important;
                 color: #000000 !important;
                 font-weight: 900 !important;
-                font-size: 8pt !important;
-                padding: 4px 3px !important;
+                font-size: 6pt !important;
+                padding: 2.5px 2px !important;
                 border: 1px solid #000000 !important;
-                border-top: 2px solid #000000 !important;
-                border-bottom: 2px solid #000000 !important;
+                border-top: 1.5px solid #000000 !important;
+                border-bottom: 1.5px solid #000000 !important;
             }
 
             /* Badges: Simple Black Text on White Background */
@@ -352,9 +393,9 @@
                 background: #ffffff !important;
                 color: #000000 !important;
                 border: 1px solid #000000 !important;
-                font-size: 7pt !important;
+                font-size: 5pt !important;
                 font-weight: 900 !important;
-                padding: 1px 4px !important;
+                padding: 0.5px 2px !important;
                 border-radius: 2px !important;
             }
 
@@ -362,26 +403,28 @@
                 background: #ffffff !important;
                 color: #000000 !important;
                 border: 1px dashed #000000 !important;
-                font-size: 7pt !important;
+                font-size: 5pt !important;
                 font-weight: 900 !important;
-                padding: 1px 4px !important;
+                padding: 0.5px 2px !important;
                 border-radius: 2px !important;
             }
 
             /* Signature Blocks in Pure Black */
             .sig-block {
-                padding-top: 30px !important;
+                margin-top: 6px !important;
+                padding-top: 18px !important;
                 page-break-inside: avoid !important;
             }
 
             .sig-line {
-                border-top: 1.5px solid #000000 !important;
+                border-top: 1px solid #000000 !important;
                 width: 85% !important;
+                margin-bottom: 3px !important;
             }
 
             .sig-title {
                 color: #000000 !important;
-                font-size: 7.5pt !important;
+                font-size: 6.2pt !important;
                 font-weight: 800 !important;
             }
 
@@ -390,7 +433,7 @@
             }
 
             tfoot {
-                display: table-footer-group;
+                display: table-row-group;
             }
 
             tr {
@@ -502,7 +545,7 @@
                     </div>
 
                     {{-- Summary KPI Boxes (Screen & Print) --}}
-                    <div class="row g-2 mb-3">
+                    <div class="row g-2 mb-3 kpi-summary-row">
                         <div class="col-4 col-md-2">
                             <div class="kpi-summary-box">
                                 <div class="kpi-label">Basic Salary</div>
@@ -547,18 +590,18 @@
                             <thead>
                                 <tr>
                                     <th style="width: 3%;">#</th>
-                                    <th style="width: 7%;">Emp Code</th>
-                                    <th style="width: 17%; text-align: left;">Employee Name & Designation</th>
+                                    <th style="width: 5.5%;">Emp Code</th>
+                                    <th style="width: 18.5%; text-align: left;">Employee Name & Designation</th>
                                     <th style="width: 7%; text-align: right;">Basic (Rs.)</th>
-                                    <th style="width: 8%;">Att (P/L/A)</th>
-                                    <th style="width: 5%;">OT Hrs</th>
+                                    <th style="width: 9.5%;">Att (P/L/A)</th>
+                                    <th style="width: 4.5%;">OT Hrs</th>
                                     <th style="width: 6%; text-align: right;">OT Amt</th>
-                                    <th style="width: 6%; text-align: right;">Allow.</th>
-                                    <th style="width: 7%; text-align: right;">Gross (Rs.)</th>
+                                    <th style="width: 5.5%; text-align: right;">Allow.</th>
+                                    <th style="width: 7.5%; text-align: right;">Gross (Rs.)</th>
                                     <th style="width: 7%; text-align: right;">Deductions</th>
-                                    <th style="width: 8%; text-align: right;">Net Payable</th>
-                                    <th style="width: 8%; text-align: right;">Paid Amt</th>
-                                    <th style="width: 5%;">Status</th>
+                                    <th style="width: 7.5%; text-align: right;">Net Payable</th>
+                                    <th style="width: 6.5%; text-align: right;">Paid Amt</th>
+                                    <th style="width: 6%;">Status</th>
                                     <th style="width: 6%;">Signature</th>
                                 </tr>
                             </thead>
@@ -592,16 +635,14 @@
                                         <td class="text-center font-monospace">{{ $empCode }}</td>
                                         <td>
                                             <div class="fw-bold">{{ $empName }}</div>
-                                            <div style="font-size: 0.72rem;">
+                                            <div class="emp-desig" style="font-size: 0.72rem;">
                                                 {{ $desig }} @if($dept) - {{ $dept }} @endif
                                             </div>
                                         </td>
                                         <td class="text-end fw-semibold">{{ number_format($basic, 0) }}</td>
                                         <td class="text-center">
-                                            <span title="Present" class="fw-bold">{{ $present }}</span> /
-                                            <span title="Late" class="fw-bold">{{ $late }}</span> /
-                                            <span title="Absent" class="fw-bold">{{ $absent }}</span>
-                                            <span style="font-size: 0.72rem;">({{ $days }}d)</span>
+                                            <span title="Present" class="fw-bold">{{ $present }}</span>/<span title="Late" class="fw-bold">{{ $late }}</span>/<span title="Absent" class="fw-bold">{{ $absent }}</span>
+                                            <span class="att-days" style="font-size: 0.72rem;">({{ $days }}d)</span>
                                         </td>
                                         <td class="text-center fw-bold">
                                             {{ $otHrs > 0 ? round($otHrs, 1) : '-' }}

@@ -544,7 +544,10 @@
         .col-price-m2 { width: 85px; min-width: 85px; }
         .col-amount { width: 95px; min-width: 95px; }
         .col-action { width: 35px; min-width: 35px; text-align: center; }
-        .col-size { width: 75px; min-width: 75px; }
+        .col-size { width: 65px; min-width: 65px; }
+        .col-batch { width: 90px; min-width: 90px; }
+        .col-mfg { width: 105px; min-width: 105px; }
+        .col-exp { width: 105px; min-width: 105px; }
         .col-color { width: 85px; min-width: 85px; }
 
         /* Invalid cells & inputs */
@@ -693,16 +696,18 @@
 
                                 <thead>
                                     <tr>
+                                        <th style="width:28px;" class="text-center">#</th>
                                         <th class="col-product">Product</th>
                                         <th class="col-stock">Stock</th>
                                         <th style="width:70px;min-width:70px;">Qty</th>
                                         <th style="width:70px;min-width:70px;" class="d-none">Loose</th>
                                         <th class="col-size">Size</th>
-                                        <th class="col-color">Color</th>
+                                        <th class="col-batch">Batch #</th>
+                                        <th class="col-mfg">Mfg Date</th>
+                                        <th class="col-exp">Exp Date</th>
                                         <th class="col-pieces boxes-col">Pcs</th>
                                         <th class="col-price-p price-pc-header">Price</th>
-                                        <th class="col-disc">Disc</th>
-                                        <th class="col-disc-amt">D.Amt</th>
+                                        <th class="col-disc">Discount</th>
                                         <th class="col-amount">Amount</th>
                                         <th class="col-action">×</th>
                                     </tr>
@@ -757,6 +762,9 @@
                                             <tr data-size_mode="{{ $sizeMode }}"
                                                 data-pieces_per_box="{{ $ppb }}"
                                                 data-price_per_m2="{{ $prod->price_per_m2 ?? 0 }}">
+                                                <!-- # Row Index -->
+                                                <td class="text-center fw-bold text-muted row-index" style="vertical-align:middle; font-size:0.75rem;">{{ $loop->iteration }}</td>
+
                                                 <!-- Product -->
                                                 <td class="col-product">
                                                     @php
@@ -806,10 +814,17 @@
                                                     <input type="hidden" class="variant-stock-value">
                                                 </td>
 
-                                                <!-- Carton -->
-                                                <td style="width:55px;min-width:55px;">
-                                                    <input type="number" class="form-control carton-qty text-end"
-                                                        name="carton_qty[]" value="{{ $cartons }}" placeholder="0" min="0">
+                                                <!-- Qty -->
+                                                <td class="col-qty-wrapper" style="width:70px;min-width:70px;">
+                                                    <div class="d-flex align-items-center gap-1">
+                                                        <input type="number" step="any" class="form-control carton-qty text-end"
+                                                            name="carton_qty[]" value="{{ $cartons }}" placeholder="0" min="0" style="flex: 1; min-width: 0;">
+                                                        <button type="button" class="btn btn-sm btn-outline-primary qty-unit-toggle px-1 py-0 d-none"
+                                                            data-unit-mode="main" title="Toggle Unit (Kg ↔ Gm / Ft ↔ In)" style="font-size: 0.65rem; height: 24px; min-width: 24px; font-weight: bold;">
+                                                            Kg
+                                                        </button>
+                                                    </div>
+                                                    <input type="hidden" class="hidden-sub-unit-mode" name="sub_unit_mode[]" value="main">
                                                 </td>
 
                                                 <!-- Loose Pcs (hidden) -->
@@ -818,22 +833,32 @@
                                                         name="loose_qty[]" value="{{ $loose }}" placeholder="0" min="0">
                                                 </td>
 
-                                                    <!-- Size -->
-                                                    <td class="col-size">
-                                                        <input type="text"
-                                                            class="form-control size-display text-center input-readonly"
-                                                            readonly value="{{ $vSize ?? '-' }}"
-                                                            tabindex="-1">
-                                                        <input type="hidden" class="pack-qty" name="pack_qty[]" value="{{ $ppb }}">
-                                                    </td>
-                                                    
-                                                    <!-- Color -->
-                                                    <td class="col-color">
-                                                        <input type="text"
-                                                            class="form-control color-display text-center input-readonly"
-                                                            readonly value="{{ $vCol ?? '-' }}"
-                                                            tabindex="-1">
-                                                    </td>
+                                                <!-- Size -->
+                                                <td class="col-size">
+                                                    <input type="text"
+                                                        class="form-control size-display text-center input-readonly"
+                                                        readonly value="{{ $vSize ?? '-' }}"
+                                                        tabindex="-1">
+                                                    <input type="hidden" class="pack-qty" name="pack_qty[]" value="{{ $ppb }}">
+                                                </td>
+
+                                                <!-- Batch # -->
+                                                <td class="col-batch">
+                                                    <input type="text" class="form-control batch-no text-center"
+                                                        name="batch_no[]" value="{{ $item->batch_no ?? '' }}" placeholder="Batch" style="font-size:0.75rem;">
+                                                </td>
+
+                                                <!-- Mfg Date -->
+                                                <td class="col-mfg">
+                                                    <input type="date" class="form-control mfg-date text-center"
+                                                        name="mfg_date[]" value="{{ $item->mfg_date ? \Carbon\Carbon::parse($item->mfg_date)->format('Y-m-d') : '' }}" style="font-size:0.72rem; padding: 2px 2px;">
+                                                </td>
+
+                                                <!-- Exp Date -->
+                                                <td class="col-exp">
+                                                    <input type="date" class="form-control exp-date text-center"
+                                                        name="exp_date[]" value="{{ $item->exp_date ? \Carbon\Carbon::parse($item->exp_date)->format('Y-m-d') : '' }}" style="font-size:0.72rem; padding: 2px 2px;">
+                                                </td>
 
                                                 <!-- Total Pieces -->
                                                 <td class="col-pieces">
@@ -847,16 +872,27 @@
 
                                                 <!-- Retail Price -->
                                                 <td class="col-price-p">
-                                                    <input type="text"
-                                                        class="form-control visible-price text-end"
-                                                        name="visible_price[]"
-                                                        value="{{ $item->price }}"
-                                                        placeholder="0.00">
+                                                    <div class="d-flex align-items-center gap-1">
+                                                        <input type="text"
+                                                            class="form-control visible-price text-end"
+                                                            name="visible_price[]"
+                                                            value="{{ $item->price }}"
+                                                            placeholder="0.00"
+                                                            style="flex: 1; min-width: 0;">
+                                                        <button type="button" class="btn btn-sm btn-outline-success price-mode-row-toggle px-1 py-0"
+                                                            data-mode="retail" title="Retail Mode" style="font-size: 0.65rem; height: 24px; min-width: 20px; font-weight: bold;">
+                                                            R
+                                                        </button>
+                                                    </div>
                                                     <input type="hidden" class="price-per-piece"
                                                         name="price_per_piece[]"
                                                         value="{{ $item->price }}">
                                                     <input type="hidden" class="retail-price"
                                                         value="{{ $prod->retail_price ?? $item->price }}">
+                                                    <input type="hidden" class="wholesale-price"
+                                                        value="{{ $prod->wholesale_price ?? $item->price }}">
+                                                    <input type="hidden" class="weight-per-piece"
+                                                        value="{{ $prod->weight ?? 0 }}">
                                                 </td>
 
                                                 <!-- Discount -->
@@ -869,11 +905,7 @@
                                                             class="btn btn-outline-secondary discount-toggle"
                                                             data-type="percent" tabindex="-1">%</button>
                                                     </div>
-                                                </td>
-
-                                                <!-- Disc Amt -->
-                                                <td class="col-disc-amt">
-                                                    <input type="text" class="form-control discount-amount text-end" readonly value="{{ $item->discount_amount }}">
+                                                    <input type="hidden" class="discount-amount" value="{{ $item->discount_amount }}">
                                                 </td>
 
                                                 <!-- Net Amount -->
@@ -886,7 +918,7 @@
                                                 </td>
 
                                                 <!-- Action -->
-                                                <td class="col-action">
+                                                <td class="col-action text-center">
                                                     <button type="button" class="btn btn-sm btn-outline-danger del-row"
                                                         tabindex="-1">&times;</button>
                                                 </td>
@@ -896,7 +928,7 @@
                                 </tbody>
                                 <tfoot>
                                     <tr>
-                                        <td colspan="9" class="text-end fw-bold" style="font-size:0.76rem;">Total:</td>
+                                        <td colspan="11" class="text-end fw-bold" style="font-size:0.76rem;">Total:</td>
                                         <td class="text-end fw-bold" style="font-size:0.76rem;"><span id="totalAmount">0.00</span></td>
                                         <td></td>
                                     </tr>
