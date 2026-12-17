@@ -1531,7 +1531,8 @@
             $('.rm-row').each(function() {
                 const $opt = $(this).find('.rm-select option:selected');
                 const name = $opt.text();
-                const qty = parseFloat($(this).find('.rm-qty').val()) || 0;
+                const qtyRaw = ($(this).find('.rm-qty').val() || '').trim();
+                const qty = parseFloat(qtyRaw) || 0;
                 const unit = $(this).find('.rm-unit-label').val();
                 const price = parseFloat($opt.data('price')) || 0;
                 const rowCost = qty * price;
@@ -1541,7 +1542,7 @@
                         <tr>
                             <td class="py-2 px-3"><span class="badge bg-success-subtle text-success border border-success">Raw Material</span></td>
                             <td class="py-2 px-3 font-weight-bold text-dark">${name}</td>
-                            <td class="py-2 px-3 text-end font-weight-bold text-primary">${qty}</td>
+                            <td class="py-2 px-3 text-end font-weight-bold text-primary">${qtyRaw}</td>
                             <td class="py-2 px-3">${unit}</td>
                             <td class="py-2 px-3 text-end font-weight-bold text-dark">Rs. ${rowCost.toLocaleString('en-US', {minimumFractionDigits: 2})}</td>
                         </tr>
@@ -1553,7 +1554,8 @@
             $('.pm-row').each(function() {
                 const $opt = $(this).find('.pm-select option:selected');
                 const name = $opt.text();
-                const qty = parseFloat($(this).find('.pm-qty').val()) || 0;
+                const qtyRaw = ($(this).find('.pm-qty').val() || '').trim();
+                const qty = parseFloat(qtyRaw) || 0;
                 const price = parseFloat($opt.data('price')) || 0;
                 const rowCost = qty * price;
 
@@ -1562,7 +1564,7 @@
                         <tr>
                             <td class="py-2 px-3"><span class="badge bg-warning-subtle text-warning-emphasis border border-warning">Packaging</span></td>
                             <td class="py-2 px-3 font-weight-bold text-dark">${name}</td>
-                            <td class="py-2 px-3 text-end font-weight-bold text-primary">${qty}</td>
+                            <td class="py-2 px-3 text-end font-weight-bold text-primary">${qtyRaw}</td>
                             <td class="py-2 px-3">Pcs</td>
                             <td class="py-2 px-3 text-end font-weight-bold text-dark">Rs. ${rowCost.toLocaleString('en-US', {minimumFractionDigits: 2})}</td>
                         </tr>
